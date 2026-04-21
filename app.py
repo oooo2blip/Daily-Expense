@@ -5,10 +5,25 @@ import plotly.graph_objects as go
 from datetime import datetime, date
 import os
 import json
+import uuid
 
 # ==================== 配置与常量 ====================
-DATA_FILE = 'expenses.json'
-BUDGET_FILE = 'budget.json'
+DATA_DIR = 'data'
+LEDGERS_FILE = os.path.join(DATA_DIR, 'ledgers.json')
+DEFAULT_LEDGER_ID = 'default'
+
+# 确保数据目录存在
+def init_data_directory():
+    if not os.path.exists(DATA_DIR):
+        os.makedirs(DATA_DIR)
+
+# 获取账本数据文件路径
+def get_ledger_data_file(ledger_id):
+    return os.path.join(DATA_DIR, f'ledger_{ledger_id}.json')
+
+# 获取账本预算文件路径
+def get_ledger_budget_file(ledger_id):
+    return os.path.join(DATA_DIR, f'budget_{ledger_id}.json')
 
 # 默认消费类别
 DEFAULT_CATEGORIES = [
@@ -44,14 +59,181 @@ PROGRESS_COLORS = {
     'danger': '#FF6B6B'     # 危险 - 红色
 }
 
+# ==================== 账本管理 ====================
+def load_ledgers():
+    """加载账本列表"""
+    init_data_directory()
+    
+    if not os.path.exists(LEDGERS_FILE):
+        # 创建默认账本
+        default_ledgers = [{
+            'id': DEFAULT_LEDGER_ID,
+            'name': '默认账本',
+            'created_at': datetime.now().isoformat(),
+            'is_default': True
+        }]
+        save_ledgers(default_ledgers)
+        return default_ledgers
+    
+    try:
+        with open(LEDGERS_FILE, 'r', encoding='utf-8') as f:
+            ledgers = json.load(f)
+            # 确保默认账本存在
+            if not any(l['id'] == DEFAULT_LEDGER_ID for l in ledgers):
+                default_ledger = {
+                    'id': DEFAULT_LEDGER_ID,
+                    'name': '默认账本',
+                    'created_at': datetime.now().isoformat(),
+                    'is_default': True
+                }
+                ledgers.insert(0, default_ledger)
+                save_ledgers(ledgers)
+            return ledgers
+    except:
+        default_ledgers = [{
+            'id': DEFAULT_LEDGER_ID,
+            'name': '默认账本',
+            'created_at': datetime.now().isoformat(),
+            'is_default': True
+        }]
+        save_ledgers(default_ledgers)
+        return default_ledgers
+
+def save_ledgers(ledgers):
+    """保存账本列表"""
+    init_data_directory()
+    with open(LEDGERS_FILE, 'w', encoding='utf-8') as f:
+        json.dump(ledgers, f, ensure_ascii=False, indent=2)
+
+def create_ledger(name):
+    """创建新账本"""
+    ledgers = load_ledgers()
+    new_ledger_id = str(uuid.uuid4())[:8]
+    
+    # 检查名称是否已存在
+    if any(l['name'] == name for l in ledgers):
+        return None, "账本名称已存在"
+    
+    new_ledger = {
+        'id': new_ledger_id,
+        'name': name,
+        'created_at': datetime.now().isoformat(),
+        'is_default': False
+    }
+    
+    ledgers.append(new_ledger)
+    save_ledgers(ledgers)
+    
+    # 创建空的数据文件
+    empty_df = pd.DataFrame(columns=['id', '日期', '类别', '金额', '备注', '支付方式'])
+    save_data(empty_df, new_ledger_id)
+    
+    return new_ledger, None
+
+def delete_ledger(ledger_id):
+    """删除账本"""
+    if ledger_id == DEFAULT_LEDGER_ID:
+        return False, "默认账本不可删除"
+    
+    ledgers = load_ledgers()
+    
+    # 查找要删除的账本
+    ledger_to_delete = next((l for l in ledgers if l['id'] == ledger_id), None)
+    if not ledger_to_delete:
+        return False, "账本不存在"
+    
+    # 从列表中移除
+    ledgers = [l for l in ledgers if l['id'] != ledger_id]
+    save_ledgers(ledgers)
+    
+    # 删除数据文件
+    data_file = get_ledger_data_file(ledger_id)
+    budget_file = get_ledger_budget_file(ledger_id)
+    
+    if os.path.exists(data_file):
+        os.remove(data_file)
+    if os.path.exists(budget_file):
+        os.remove(budget_file)
+    
+    return True, None
+
+def import_ledger_from_csv(csv_file, name):
+    """从CSV导入账本"""
+    ledgers = load_ledgers()
+    
+    # 检查名称是否已存在
+    if any(l['name'] == name for l in ledgers):
+        return None, "账本名称已存在"
+    
+    try:
+        # 读取CSV文件
+        df = pd.read_csv(csv_file)
+        
+        # 验证必要的列
+        required_columns = ['日期', '类别', '金额']
+        for col in required_columns:
+            if col not in df.columns:
+                return None, f"CSV文件缺少必要列: {col}"
+        
+        # 添加缺失的列
+        if 'id' not in df.columns:
+            df['id'] = range(1, len(df) + 1)
+        if '备注' not in df.columns:
+            df['备注'] = ''
+        if '支付方式' not in df.columns:
+            df['支付方式'] = '其他'
+        
+        # 创建新账本
+        new_ledger_id = str(uuid.uuid4())[:8]
+        new_ledger = {
+            'id': new_ledger_id,
+            'name': name,
+            'created_at': datetime.now().isoformat(),
+            'is_default': False
+        }
+        
+        ledgers.append(new_ledger)
+        save_ledgers(ledgers)
+        
+        # 保存数据
+        save_data(df, new_ledger_id)
+        
+        return new_ledger, None
+    except Exception as e:
+        return None, f"导入失败: {str(e)}"
+
+def get_current_ledger():
+    """获取当前选中的账本"""
+    if 'current_ledger_id' not in st.session_state:
+        st.session_state.current_ledger_id = DEFAULT_LEDGER_ID
+    
+    ledgers = load_ledgers()
+    current_ledger = next((l for l in ledgers if l['id'] == st.session_state.current_ledger_id), None)
+    
+    # 如果当前账本不存在，使用默认账本
+    if not current_ledger:
+        current_ledger = next((l for l in ledgers if l['id'] == DEFAULT_LEDGER_ID), ledgers[0])
+        st.session_state.current_ledger_id = current_ledger['id']
+    
+    return current_ledger
+
+def set_current_ledger(ledger_id):
+    """设置当前选中的账本"""
+    st.session_state.current_ledger_id = ledger_id
+
 # ==================== 数据管理 ====================
-def load_data():
+def load_data(ledger_id=None):
     """加载消费数据"""
-    if not os.path.exists(DATA_FILE):
+    if ledger_id is None:
+        ledger_id = get_current_ledger()['id']
+    
+    data_file = get_ledger_data_file(ledger_id)
+    
+    if not os.path.exists(data_file):
         return pd.DataFrame(columns=['id', '日期', '类别', '金额', '备注', '支付方式'])
     
     try:
-        with open(DATA_FILE, 'r', encoding='utf-8') as f:
+        with open(data_file, 'r', encoding='utf-8') as f:
             data = json.load(f)
             if not data:
                 return pd.DataFrame(columns=['id', '日期', '类别', '金额', '备注', '支付方式'])
@@ -66,8 +248,11 @@ def load_data():
     except:
         return pd.DataFrame(columns=['id', '日期', '类别', '金额', '备注', '支付方式'])
 
-def save_data(df):
+def save_data(df, ledger_id=None):
     """保存消费数据"""
+    if ledger_id is None:
+        ledger_id = get_current_ledger()['id']
+    
     # 创建副本以避免修改原始 DataFrame
     df_save = df.copy()
     
@@ -75,8 +260,10 @@ def save_data(df):
     if not df_save.empty and '日期' in df_save.columns:
         df_save['日期'] = df_save['日期'].apply(lambda x: x.isoformat() if hasattr(x, 'isoformat') else str(x))
     
+    data_file = get_ledger_data_file(ledger_id)
     data = df_save.to_dict('records')
-    with open(DATA_FILE, 'w', encoding='utf-8') as f:
+    
+    with open(data_file, 'w', encoding='utf-8') as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
 
 def add_expense(date_val, category, amount, note, payment_method):
@@ -110,26 +297,36 @@ def delete_expense(expense_id):
     df = df[df['id'] != expense_id]
     save_data(df)
 
-def load_budget():
+def load_budget(ledger_id=None):
     """加载月度预算设置"""
-    if not os.path.exists(BUDGET_FILE):
+    if ledger_id is None:
+        ledger_id = get_current_ledger()['id']
+    
+    budget_file = get_ledger_budget_file(ledger_id)
+    
+    if not os.path.exists(budget_file):
         return DEFAULT_MONTHLY_BUDGET
     
     try:
-        with open(BUDGET_FILE, 'r', encoding='utf-8') as f:
+        with open(budget_file, 'r', encoding='utf-8') as f:
             budget_data = json.load(f)
             return budget_data.get('monthly_budget', DEFAULT_MONTHLY_BUDGET)
     except:
         return DEFAULT_MONTHLY_BUDGET
 
-def save_budget(monthly_budget):
+def save_budget(monthly_budget, ledger_id=None):
     """保存月度预算设置"""
+    if ledger_id is None:
+        ledger_id = get_current_ledger()['id']
+    
     budget_data = {
         'monthly_budget': monthly_budget,
         'last_updated': date.today().isoformat()
     }
     
-    with open(BUDGET_FILE, 'w', encoding='utf-8') as f:
+    budget_file = get_ledger_budget_file(ledger_id)
+    
+    with open(budget_file, 'w', encoding='utf-8') as f:
         json.dump(budget_data, f, ensure_ascii=False, indent=2)
 
 # ==================== 自定义样式 ====================
@@ -1404,52 +1601,182 @@ def main():
     # 应用自定义样式
     apply_custom_styles()
     
-    # 侧边栏
+    # 初始化数据目录
+    init_data_directory()
+    
+    # 加载账本列表
+    ledgers = load_ledgers()
+    current_ledger = get_current_ledger()
+    
+    # 侧边栏 - 只保留账本功能
     with st.sidebar:
-        st.title("💰 每日消费记录")
+        st.title("💰 账本管理")
         st.markdown("---")
         
-        # 预算设置
-        st.markdown("### 📊 预算设置")
+        # 新建账本按钮
+        st.markdown("### � 新建账本")
+        new_ledger_name = st.text_input("账本名称", key="new_ledger_name")
+        if st.button("➕ 创建账本", type="primary"):
+            if new_ledger_name.strip():
+                result, error = create_ledger(new_ledger_name.strip())
+                if result:
+                    st.success(f"✅ 账本 \"{new_ledger_name}\" 创建成功！")
+                    st.rerun()
+                else:
+                    st.error(f"❌ {error}")
+            else:
+                st.error("请输入账本名称")
+        
+        st.markdown("---")
+        
+        # 删除账本按钮
+        st.markdown("### 🗑️ 删除账本")
+        # 显示可删除的账本列表（排除默认账本）
+        deletable_ledgers = [l for l in ledgers if not l.get('is_default', False)]
+        
+        if deletable_ledgers:
+            delete_options = [f"{l['name']} ({l['id']})" for l in deletable_ledgers]
+            selected_delete = st.selectbox("选择要删除的账本", options=delete_options, key="delete_ledger_select")
+            
+            # 确认删除
+            confirm_delete = st.checkbox("我确认要删除此账本及其所有数据", key="confirm_delete")
+            
+            if st.button("🗑️ 删除账本", type="secondary"):
+                if confirm_delete:
+                    # 提取账本ID
+                    ledger_id_to_delete = selected_delete.split('(')[-1][:-1]
+                    result, error = delete_ledger(ledger_id_to_delete)
+                    if result:
+                        st.success("✅ 账本已删除！")
+                        # 如果删除的是当前账本，切换到默认账本
+                        if ledger_id_to_delete == st.session_state.current_ledger_id:
+                            st.session_state.current_ledger_id = DEFAULT_LEDGER_ID
+                        st.rerun()
+                    else:
+                        st.error(f"❌ {error}")
+                else:
+                    st.warning("请先确认删除")
+        else:
+            st.info("只有默认账本，无法删除")
+        
+        st.markdown("---")
+        
+        # 导入账本按钮
+        st.markdown("### 📥 导入账本")
+        import_ledger_name = st.text_input("新账本名称", key="import_ledger_name")
+        uploaded_file = st.file_uploader("选择CSV文件", type=['csv'], key="import_csv_file")
+        
+        if st.button("📥 导入账本", type="secondary"):
+            if uploaded_file is not None and import_ledger_name.strip():
+                result, error = import_ledger_from_csv(uploaded_file, import_ledger_name.strip())
+                if result:
+                    st.success(f"✅ 账本 \"{import_ledger_name}\" 导入成功！")
+                    st.rerun()
+                else:
+                    st.error(f"❌ {error}")
+            elif uploaded_file is None:
+                st.error("请选择CSV文件")
+            else:
+                st.error("请输入新账本名称")
+        
+        st.markdown("---")
+        st.markdown("© 2026 每日消费记录")
+    
+    # 主内容区顶部 - 显示当前账本和预算设置
+    # 顶部栏：账本选择器 + 预算设置 + 累计消费
+    st.markdown("""
+    <div style="
+        background: rgba(255, 255, 255, 0.85);
+        backdrop-filter: blur(15px);
+        border-radius: 20px;
+        padding: 1.5rem;
+        margin-bottom: 1.5rem;
+        border: 1px solid rgba(255, 255, 255, 0.5);
+        box-shadow: 0 8px 32px rgba(0, 0, 0, 0.06);
+    ">
+        <h2 style="margin: 0 0 1rem 0; color: #2d3748;">� 消费数据分析仪表板</h2>
+    </div>
+    """, unsafe_allow_html=True)
+    
+    # 顶部控制栏
+    col_ledger, col_budget, col_stats = st.columns([2, 2, 3])
+    
+    with col_ledger:
+        st.markdown("### � 当前账本")
+        # 账本选择器
+        ledger_options = [f"{l['name']}" for l in ledgers]
+        current_index = next((i for i, l in enumerate(ledgers) if l['id'] == current_ledger['id']), 0)
+        
+        selected_ledger_name = st.selectbox(
+            "选择账本",
+            options=ledger_options,
+            index=current_index,
+            key="ledger_selector"
+        )
+        
+        # 切换账本
+        if selected_ledger_name != current_ledger['name']:
+            new_ledger = next((l for l in ledgers if l['name'] == selected_ledger_name), None)
+            if new_ledger:
+                set_current_ledger(new_ledger['id'])
+                st.rerun()
+        
+        # 显示当前账本名称
+        st.markdown(f"""
+        <div style="
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            padding: 0.75rem 1rem;
+            border-radius: 12px;
+            text-align: center;
+            margin-top: 0.5rem;
+        ">
+            <span style="color: white; font-weight: 600;">� {current_ledger['name']}</span>
+        </div>
+        """, unsafe_allow_html=True)
+    
+    with col_budget:
+        st.markdown("### � 预算设置")
         current_budget = load_budget()
         new_budget = st.number_input(
             "月度预算 (元)",
             min_value=0.0,
             value=float(current_budget),
             step=100.0,
-            format="%.2f"
+            format="%.2f",
+            key="top_budget_input"
         )
         
         if new_budget != current_budget:
             save_budget(new_budget)
             st.success(f"预算已更新为: ¥{new_budget:.2f}")
-        
-        st.markdown("---")
-        
-        # 显示一些统计信息
+    
+    with col_stats:
+        st.markdown("### 📈 累计消费")
         df = load_data()
-        
         if not df.empty:
             total = df['金额'].sum()
             count = len(df)
-            st.metric("累计消费", f"¥{total:.2f}", f"{count} 笔记录")
+            today = date.today()
+            this_month_start = date(today.year, today.month, 1)
+            this_month_df = df[df['日期'] >= this_month_start]
+            this_month_amount = this_month_df['金额'].sum() if not this_month_df.empty else 0
+            
+            col_stat1, col_stat2 = st.columns(2)
+            with col_stat1:
+                st.metric(
+                    label="本月消费",
+                    value=f"¥{this_month_amount:.2f}",
+                    delta=f"{len(this_month_df)} 笔"
+                )
+            with col_stat2:
+                st.metric(
+                    label="累计消费",
+                    value=f"¥{total:.2f}",
+                    delta=f"{count} 笔"
+                )
         else:
             st.info("暂无数据")
-        
-        st.markdown("---")
-        st.markdown("### 📊 功能导航")
-        st.markdown("- 📝 快速记账")
-        st.markdown("- 📈 消费概览")
-        st.markdown("- 📉 趋势分析")
-        st.markdown("- 📊 结构分析")
-        st.markdown("- 📋 明细管理")
-        st.markdown("- 📅 日历视图")
-        
-        st.markdown("---")
-        st.markdown("© 2026 每日消费记录")
     
-    # 主内容区
-    st.title("📊 消费数据分析仪表板")
     st.markdown("---")
     
     # 快速记账（底部弹窗样式）
@@ -1462,8 +1789,8 @@ def main():
         "📈 消费概览",
         "📉 趋势分析",
         "📊 结构分析",
-        "� 日历视图",
-        "�� 明细管理"
+        "📅 日历视图",
+        "📋 明细管理"
     ])
     
     # 加载数据
