@@ -34,8 +34,34 @@ DEFAULT_CATEGORIES = [
 # 默认支付方式
 DEFAULT_PAYMENT_METHODS = ['微信支付', '支付宝', '现金', '银行卡', '信用卡', '其他']
 
+# 默认币种
+DEFAULT_CURRENCIES = ['CNY', 'USD', 'EUR', 'GBP', 'JPY', 'HKD']
+DEFAULT_CURRENCY = 'CNY'
+
 # 默认预算
 DEFAULT_MONTHLY_BUDGET = 3000.0
+
+# 默认类别预算（按类别）
+DEFAULT_CATEGORY_BUDGETS = {
+    '餐饮美食': 1000.0,
+    '交通出行': 500.0,
+    '购物消费': 800.0,
+    '娱乐休闲': 300.0,
+    '居住支出': 2000.0,
+    '医疗健康': 200.0,
+    '教育学习': 300.0,
+    '其他支出': 200.0
+}
+
+# 评分选项
+RATING_OPTIONS = [1, 2, 3, 4, 5]
+RATING_LABELS = {
+    1: '😞 很差',
+    2: '😕 一般',
+    3: '😊 满意',
+    4: '😄 很好',
+    5: '🤩 非常好'
+}
 
 # Pastel 色系（柔和色调）
 PASTEL_COLORS = {
@@ -125,7 +151,10 @@ def create_ledger(name):
     save_ledgers(ledgers)
     
     # 创建空的数据文件
-    empty_df = pd.DataFrame(columns=['id', '日期', '类别', '金额', '备注', '支付方式'])
+    empty_df = pd.DataFrame(columns=[
+        'id', '日期', '类别', '金额', '币种', '支付方式', 
+        '地点', '评分', '感受', '备注'
+    ])
     save_data(empty_df, new_ledger_id)
     
     return new_ledger, None
@@ -182,6 +211,14 @@ def import_ledger_from_csv(csv_file, name):
             df['备注'] = ''
         if '支付方式' not in df.columns:
             df['支付方式'] = '其他'
+        if '币种' not in df.columns:
+            df['币种'] = DEFAULT_CURRENCY
+        if '地点' not in df.columns:
+            df['地点'] = ''
+        if '评分' not in df.columns:
+            df['评分'] = 3  # 默认满意
+        if '感受' not in df.columns:
+            df['感受'] = ''
         
         # 创建新账本
         new_ledger_id = str(uuid.uuid4())[:8]
@@ -229,14 +266,19 @@ def load_data(ledger_id=None):
     
     data_file = get_ledger_data_file(ledger_id)
     
+    default_columns = [
+        'id', '日期', '类别', '金额', '币种', '支付方式',
+        '地点', '评分', '感受', '备注'
+    ]
+    
     if not os.path.exists(data_file):
-        return pd.DataFrame(columns=['id', '日期', '类别', '金额', '备注', '支付方式'])
+        return pd.DataFrame(columns=default_columns)
     
     try:
         with open(data_file, 'r', encoding='utf-8') as f:
             data = json.load(f)
             if not data:
-                return pd.DataFrame(columns=['id', '日期', '类别', '金额', '备注', '支付方式'])
+                return pd.DataFrame(columns=default_columns)
             df = pd.DataFrame(data)
             # 确保金额是数值类型
             if '金额' in df.columns:
@@ -244,9 +286,21 @@ def load_data(ledger_id=None):
             # 确保日期是日期类型
             if '日期' in df.columns:
                 df['日期'] = pd.to_datetime(df['日期']).dt.date
+            # 添加缺失的新字段
+            if '币种' not in df.columns:
+                df['币种'] = DEFAULT_CURRENCY
+            if '地点' not in df.columns:
+                df['地点'] = ''
+            if '评分' not in df.columns:
+                df['评分'] = 3
+            if '感受' not in df.columns:
+                df['感受'] = ''
+            # 确保评分是整数
+            if '评分' in df.columns:
+                df['评分'] = pd.to_numeric(df['评分'], errors='coerce').fillna(3).astype(int)
             return df
     except:
-        return pd.DataFrame(columns=['id', '日期', '类别', '金额', '备注', '支付方式'])
+        return pd.DataFrame(columns=default_columns)
 
 def save_data(df, ledger_id=None):
     """保存消费数据"""
@@ -266,7 +320,7 @@ def save_data(df, ledger_id=None):
     with open(data_file, 'w', encoding='utf-8') as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
 
-def add_expense(date_val, category, amount, note, payment_method):
+def add_expense(date_val, category, amount, currency, payment_method, location, rating, feeling, note):
     """添加新消费记录"""
     df = load_data()
     new_id = 1 if df.empty else int(df['id'].max()) + 1
@@ -276,19 +330,28 @@ def add_expense(date_val, category, amount, note, payment_method):
         '日期': date_val,
         '类别': category,
         '金额': amount,
-        '备注': note,
-        '支付方式': payment_method
+        '币种': currency,
+        '支付方式': payment_method,
+        '地点': location,
+        '评分': rating,
+        '感受': feeling,
+        '备注': note
     }
     
     df = pd.concat([df, pd.DataFrame([new_record])], ignore_index=True)
     save_data(df)
     return new_id
 
-def update_expense(expense_id, date_val, category, amount, note, payment_method):
+def update_expense(expense_id, date_val, category, amount, currency, payment_method, location, rating, feeling, note):
     """更新消费记录"""
     df = load_data()
-    df.loc[df['id'] == expense_id, ['日期', '类别', '金额', '备注', '支付方式']] = \
-        [date_val, category, amount, note, payment_method]
+    df.loc[df['id'] == expense_id, [
+        '日期', '类别', '金额', '币种', '支付方式', 
+        '地点', '评分', '感受', '备注'
+    ]] = [
+        date_val, category, amount, currency, payment_method, 
+        location, rating, feeling, note
+    ]
     save_data(df)
 
 def delete_expense(expense_id):
@@ -298,36 +361,69 @@ def delete_expense(expense_id):
     save_data(df)
 
 def load_budget(ledger_id=None):
-    """加载月度预算设置"""
+    """加载月度预算设置（返回总预算）"""
+    budget_data = load_full_budget(ledger_id)
+    return budget_data.get('monthly_budget', DEFAULT_MONTHLY_BUDGET)
+
+def load_full_budget(ledger_id=None):
+    """加载完整的预算设置（包含类别预算）"""
     if ledger_id is None:
         ledger_id = get_current_ledger()['id']
     
     budget_file = get_ledger_budget_file(ledger_id)
     
     if not os.path.exists(budget_file):
-        return DEFAULT_MONTHLY_BUDGET
+        # 返回默认预算配置
+        return {
+            'monthly_budget': DEFAULT_MONTHLY_BUDGET,
+            'category_budgets': DEFAULT_CATEGORY_BUDGETS.copy(),
+            'last_updated': date.today().isoformat()
+        }
     
     try:
         with open(budget_file, 'r', encoding='utf-8') as f:
             budget_data = json.load(f)
-            return budget_data.get('monthly_budget', DEFAULT_MONTHLY_BUDGET)
+            # 确保包含类别预算
+            if 'category_budgets' not in budget_data:
+                budget_data['category_budgets'] = DEFAULT_CATEGORY_BUDGETS.copy()
+            else:
+                # 补充缺失的类别预算
+                for category in DEFAULT_CATEGORIES:
+                    if category not in budget_data['category_budgets']:
+                        budget_data['category_budgets'][category] = DEFAULT_CATEGORY_BUDGETS.get(category, 0.0)
+            if 'monthly_budget' not in budget_data:
+                budget_data['monthly_budget'] = DEFAULT_MONTHLY_BUDGET
+            return budget_data
     except:
-        return DEFAULT_MONTHLY_BUDGET
+        return {
+            'monthly_budget': DEFAULT_MONTHLY_BUDGET,
+            'category_budgets': DEFAULT_CATEGORY_BUDGETS.copy(),
+            'last_updated': date.today().isoformat()
+        }
 
 def save_budget(monthly_budget, ledger_id=None):
-    """保存月度预算设置"""
+    """保存月度总预算设置"""
+    budget_data = load_full_budget(ledger_id)
+    budget_data['monthly_budget'] = monthly_budget
+    budget_data['last_updated'] = date.today().isoformat()
+    save_full_budget(budget_data, ledger_id)
+
+def save_full_budget(budget_data, ledger_id=None):
+    """保存完整的预算设置"""
     if ledger_id is None:
         ledger_id = get_current_ledger()['id']
-    
-    budget_data = {
-        'monthly_budget': monthly_budget,
-        'last_updated': date.today().isoformat()
-    }
     
     budget_file = get_ledger_budget_file(ledger_id)
     
     with open(budget_file, 'w', encoding='utf-8') as f:
         json.dump(budget_data, f, ensure_ascii=False, indent=2)
+
+def save_category_budgets(category_budgets, ledger_id=None):
+    """保存类别预算设置"""
+    budget_data = load_full_budget(ledger_id)
+    budget_data['category_budgets'] = category_budgets
+    budget_data['last_updated'] = date.today().isoformat()
+    save_full_budget(budget_data, ledger_id)
 
 # ==================== 自定义样式 ====================
 def apply_custom_styles():
@@ -623,14 +719,92 @@ def apply_custom_styles():
         box-shadow: 0 4px 15px rgba(102, 126, 234, 0.3);
     }
     
+    /* 固定顶部操作栏样式 */
+    .fixed-top-container {
+        position: sticky;
+        top: 0;
+        z-index: 1000;
+        background: linear-gradient(135deg, #f5f7fa 0%, #e4e8ec 100%);
+        padding-top: 0.5rem;
+        padding-bottom: 0.5rem;
+        margin-bottom: 1rem;
+    }
+    
+    .expense-form-container {
+        background: rgba(255, 255, 255, 0.9);
+        backdrop-filter: blur(15px);
+        border-radius: 20px;
+        padding: 1.5rem;
+        border: 1px solid rgba(255, 255, 255, 0.5);
+        box-shadow: 0 8px 32px rgba(0, 0, 0, 0.06);
+        margin-bottom: 1rem;
+    }
+    
+    /* 评分星星样式 */
+    .rating-stars {
+        display: flex;
+        gap: 0.25rem;
+    }
+    
+    .rating-star {
+        font-size: 1.5rem;
+        cursor: pointer;
+        transition: all 0.2s ease;
+    }
+    
+    .rating-star:hover {
+        transform: scale(1.2);
+    }
+    
+    /* 类别预算卡片样式 */
+    .category-budget-card {
+        background: rgba(255, 255, 255, 0.85);
+        backdrop-filter: blur(15px);
+        border-radius: 16px;
+        padding: 1rem;
+        margin-bottom: 0.75rem;
+        border: 1px solid rgba(255, 255, 255, 0.5);
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.04);
+    }
+    
+    .category-budget-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 0.5rem;
+    }
+    
+    .category-budget-name {
+        font-weight: 600;
+        color: #2d3748;
+    }
+    
+    .category-budget-amounts {
+        font-size: 0.85rem;
+        color: #718096;
+    }
+    
+    /* 类别预算警告样式 */
+    .category-warning {
+        background: rgba(255, 183, 178, 0.2);
+        border-left: 4px solid #FFB7B2;
+    }
+    
+    .category-danger {
+        background: rgba(255, 107, 107, 0.15);
+        border-left: 4px solid #FF6B6B;
+    }
+    
     </style>
     """, unsafe_allow_html=True)
 
 # ==================== 功能模块 ====================
 def show_budget_progress(df):
-    """显示预算进度条"""
-    # 加载预算设置
-    monthly_budget = load_budget()
+    """显示预算进度条（包含类别预算）"""
+    # 加载完整预算设置
+    budget_data = load_full_budget()
+    monthly_budget = budget_data.get('monthly_budget', DEFAULT_MONTHLY_BUDGET)
+    category_budgets = budget_data.get('category_budgets', DEFAULT_CATEGORY_BUDGETS.copy())
     
     # 获取本月数据
     today = date.today()
@@ -638,19 +812,16 @@ def show_budget_progress(df):
     this_month_df = df[df['日期'] >= this_month_start]
     this_month_amount = this_month_df['金额'].sum() if not this_month_df.empty else 0
     
-    # 计算百分比
+    # 计算总预算百分比
     percentage = (this_month_amount / monthly_budget) * 100 if monthly_budget > 0 else 0
     
     # 确定颜色
     if percentage <= 70:
         color = PROGRESS_COLORS['safe']
-        color_label = 'safe'
     elif percentage <= 90:
         color = PROGRESS_COLORS['warning']
-        color_label = 'warning'
     else:
         color = PROGRESS_COLORS['danger']
-        color_label = 'danger'
     
     # 限制显示的百分比最大为100%（超支时进度条填满）
     display_percentage = min(percentage, 100)
@@ -658,7 +829,7 @@ def show_budget_progress(df):
     # 显示进度条容器
     st.markdown(f"""
     <div class="budget-progress-container">
-        <h3 style="margin: 0 0 1rem 0; color: #2d3748;">📊 本月预算进度</h3>
+        <h3 style="margin: 0 0 1rem 0; color: #2d3748;">📊 本月总预算进度</h3>
         <div class="progress-bar-wrapper">
             <div class="progress-bar" style="width: {display_percentage}%; background: {color};"></div>
         </div>
@@ -677,13 +848,13 @@ def show_budget_progress(df):
         </div>
     """, unsafe_allow_html=True)
     
-    # 超支警告
+    # 总预算超支警告
     if percentage > 100:
         overage = this_month_amount - monthly_budget
         st.markdown(f"""
         <div class="overbudget-warning">
             <div style="font-size: 1.1rem; font-weight: 700; color: #FF6B6B;">
-                ⚠️ 预算超支！
+                ⚠️ 总预算超支！
             </div>
             <div style="margin-top: 0.5rem; color: #FF6B6B;">
                 超支金额: ¥{overage:.2f}
@@ -693,25 +864,117 @@ def show_budget_progress(df):
     
     st.markdown("</div>", unsafe_allow_html=True)
     
+    # 显示类别预算进度
+    if not this_month_df.empty:
+        st.subheader("📂 类别预算进度")
+        
+        # 按类别统计本月消费
+        category_spending = this_month_df.groupby('类别')['金额'].sum().reset_index()
+        category_spending.columns = ['类别', '消费金额']
+        
+        # 跟踪哪些类别超支了
+        overbudget_categories = []
+        
+        # 显示每个类别的预算进度
+        for category in DEFAULT_CATEGORIES:
+            category_spent = float(category_spending[category_spending['类别'] == category]['消费金额'].iloc[0]) if not category_spending[category_spending['类别'] == category].empty else 0.0
+            category_budget = category_budgets.get(category, 0.0)
+            
+            if category_budget <= 0:
+                continue  # 跳过没有预算的类别
+            
+            cat_percentage = (category_spent / category_budget) * 100
+            
+            # 确定颜色
+            if cat_percentage <= 70:
+                cat_color = PROGRESS_COLORS['safe']
+                cat_class = ''
+            elif cat_percentage <= 90:
+                cat_color = PROGRESS_COLORS['warning']
+                cat_class = 'category-warning'
+            else:
+                cat_color = PROGRESS_COLORS['danger']
+                cat_class = 'category-danger'
+                if cat_percentage > 100:
+                    overbudget_categories.append({
+                        'category': category,
+                        'spent': category_spent,
+                        'budget': category_budget,
+                        'overage': category_spent - category_budget
+                    })
+            
+            cat_display_percentage = min(cat_percentage, 100)
+            
+            # 显示类别预算卡片
+            st.markdown(f"""
+            <div class="category-budget-card {cat_class}">
+                <div class="category-budget-header">
+                    <span class="category-budget-name">{category}</span>
+                    <span class="category-budget-amounts">
+                        已用 ¥{category_spent:.2f} / 预算 ¥{category_budget:.2f}
+                    </span>
+                </div>
+                <div class="progress-bar-wrapper">
+                    <div class="progress-bar" style="width: {cat_display_percentage}%; background: {cat_color}; height: 16px;"></div>
+                </div>
+                <div style="display: flex; justify-content: space-between; margin-top: 0.25rem; font-size: 0.8rem;">
+                    <span style="color: {cat_color}; font-weight: 600;">{cat_percentage:.1f}%</span>
+                    <span style="color: #718096;">剩余: ¥{max(category_budget - category_spent, 0):.2f}</span>
+                </div>
+            </div>
+            """, unsafe_allow_html=True)
+        
+        # 显示类别超支汇总警告
+        if overbudget_categories:
+            st.markdown("<div style='margin-top: 1rem;'></div>", unsafe_allow_html=True)
+            st.warning("⚠️ 以下类别已超支：")
+            for item in overbudget_categories:
+                st.error(f"**{item['category']}**: 已用 ¥{item['spent']:.2f} / 预算 ¥{item['budget']:.2f}，超支 ¥{item['overage']:.2f}")
+    
     return monthly_budget
 
 def show_add_expense_form():
-    """显示添加记录的表单（底部弹窗样式）"""
+    """显示添加记录的表单（固定在页面顶部）"""
     
-    # 使用 expander 模拟底部弹窗
-    with st.expander("➕ 快速记账", expanded=False):
-        col1, col2 = st.columns(2)
-        
-        with col1:
-            date_val = st.date_input("日期", value=date.today(), key="add_date")
-            category = st.selectbox("类别", options=DEFAULT_CATEGORIES, key="add_category")
-            amount = st.number_input("金额 (元)", min_value=0.01, step=0.01, format="%.2f", key="add_amount")
-        
-        with col2:
-            payment_method = st.selectbox("支付方式", options=DEFAULT_PAYMENT_METHODS, key="add_payment")
-            note = st.text_input("备注 (可选)", key="add_note")
-        
-        if st.button("💾 保存记录", type="primary", key="save_expense_btn"):
+    st.markdown("""
+    <div class="expense-form-container">
+        <h3 style="margin: 0 0 1rem 0; color: #2d3748;">💰 添加消费记录</h3>
+    </div>
+    """, unsafe_allow_html=True)
+    
+    # 表单字段
+    col1, col2, col3 = st.columns(3)
+    
+    with col1:
+        date_val = st.date_input("日期", value=date.today(), key="add_date")
+        category = st.selectbox("类别", options=DEFAULT_CATEGORIES, key="add_category")
+        amount = st.number_input("金额", min_value=0.01, step=0.01, format="%.2f", key="add_amount")
+        currency = st.selectbox("币种", options=DEFAULT_CURRENCIES, index=0, key="add_currency")
+    
+    with col2:
+        payment_method = st.selectbox("支付方式", options=DEFAULT_PAYMENT_METHODS, key="add_payment")
+        location = st.text_input("消费地点 (可选)", key="add_location")
+        rating = st.selectbox(
+            "消费评分",
+            options=RATING_OPTIONS,
+            format_func=lambda x: RATING_LABELS[x],
+            index=2,
+            key="add_rating"
+        )
+    
+    with col3:
+        feeling = st.text_area("消费感受 (可选)", key="add_feeling", height=80)
+        note = st.text_input("备注 (可选)", key="add_note")
+    
+    # 显示评分预览
+    if rating:
+        stars = "⭐" * rating + "☆" * (5 - rating)
+        st.markdown(f"<div style='text-align: center; margin-top: 0.5rem; font-size: 1.2rem;'>评分: {stars} ({RATING_LABELS[rating]})</div>", unsafe_allow_html=True)
+    
+    col_btn1, col_btn2, col_btn3 = st.columns([1, 1, 1])
+    
+    with col_btn2:
+        if st.button("💾 保存记录", type="primary", key="save_expense_btn", use_container_width=True):
             if amount <= 0:
                 st.error("请输入有效的金额！")
             else:
@@ -720,14 +983,19 @@ def show_add_expense_form():
                         date_val=date_val,
                         category=category,
                         amount=amount,
-                        note=note,
-                        payment_method=payment_method
+                        currency=currency,
+                        payment_method=payment_method,
+                        location=location,
+                        rating=rating,
+                        feeling=feeling,
+                        note=note
                     )
-                    st.success(f"✅ 记录已保存！{category}: ¥{amount:.2f}")
-                    # 重置表单（通过重新运行）
+                    st.success(f"✅ 记录已保存！{category}: {currency} {amount:.2f}")
                     st.rerun()
                 except Exception as e:
                     st.error(f"保存失败：{str(e)}")
+    
+    st.markdown("---")
 
 def show_overview(df):
     """显示消费概览"""
@@ -1486,20 +1754,25 @@ def show_detail_management(df):
     # 显示详细表格（可编辑和删除）
     st.subheader("📋 消费记录列表")
     
-    # 格式化显示
-    display_df = filtered_df[['id', '日期', '类别', '金额', '支付方式', '备注']].copy()
-    display_df['金额'] = display_df['金额'].apply(lambda x: f"¥{x:.2f}")
-    display_df['操作'] = '查看'
+    # 格式化显示 - 包含新字段
+    display_columns = ['日期', '类别', '金额', '币种', '支付方式', '地点', '评分', '感受', '备注']
+    display_df = filtered_df[['id'] + display_columns].copy()
+    display_df['金额'] = display_df.apply(lambda row: f"{row['币种']} {row['金额']:.2f}", axis=1)
+    display_df['评分'] = display_df['评分'].apply(lambda x: RATING_LABELS.get(int(x), RATING_LABELS[3]) if pd.notna(x) else RATING_LABELS[3])
     
     st.dataframe(
-        display_df[['日期', '类别', '金额', '支付方式', '备注']],
+        display_df[display_columns],
         use_container_width=True,
         hide_index=True,
         column_config={
             "日期": st.column_config.DateColumn("日期", format="YYYY-MM-DD"),
             "金额": st.column_config.TextColumn("金额"),
             "类别": st.column_config.TextColumn("类别"),
+            "币种": st.column_config.TextColumn("币种"),
             "支付方式": st.column_config.TextColumn("支付方式"),
+            "地点": st.column_config.TextColumn("地点"),
+            "评分": st.column_config.TextColumn("评分"),
+            "感受": st.column_config.TextColumn("感受"),
             "备注": st.column_config.TextColumn("备注")
         }
     )
@@ -1509,7 +1782,7 @@ def show_detail_management(df):
     
     # 选择要操作的记录
     record_options = [
-        f"[{row['id']}] {row['日期']} - {row['类别']}: ¥{row['金额']:.2f}"
+        f"[{row['id']}] {row['日期']} - {row['类别']}: {row['币种']} {row['金额']:.2f}"
         for _, row in filtered_df.iterrows()
     ]
     
@@ -1525,7 +1798,7 @@ def show_detail_management(df):
             
             # 显示编辑表单
             with st.form(f"edit_form_{record_id}"):
-                col1, col2 = st.columns(2)
+                col1, col2, col3 = st.columns(3)
                 
                 with col1:
                     edit_date = st.date_input("日期", value=original_record['日期'], key=f"edit_date_{record_id}")
@@ -1543,6 +1816,12 @@ def show_detail_management(df):
                         format="%.2f",
                         key=f"edit_amount_{record_id}"
                     )
+                    edit_currency = st.selectbox(
+                        "币种",
+                        options=DEFAULT_CURRENCIES,
+                        index=DEFAULT_CURRENCIES.index(original_record['币种']) if '币种' in original_record.index and original_record['币种'] in DEFAULT_CURRENCIES else 0,
+                        key=f"edit_currency_{record_id}"
+                    )
                 
                 with col2:
                     edit_payment = st.selectbox(
@@ -1551,19 +1830,39 @@ def show_detail_management(df):
                         index=DEFAULT_PAYMENT_METHODS.index(original_record['支付方式']) if original_record['支付方式'] in DEFAULT_PAYMENT_METHODS else 0,
                         key=f"edit_payment_{record_id}"
                     )
+                    edit_location = st.text_input(
+                        "消费地点",
+                        value=str(original_record['地点']) if '地点' in original_record.index and pd.notna(original_record['地点']) else "",
+                        key=f"edit_location_{record_id}"
+                    )
+                    edit_rating = st.selectbox(
+                        "消费评分",
+                        options=RATING_OPTIONS,
+                        format_func=lambda x: RATING_LABELS[x],
+                        index=int(original_record['评分']) - 1 if '评分' in original_record.index and pd.notna(original_record['评分']) and int(original_record['评分']) in RATING_OPTIONS else 2,
+                        key=f"edit_rating_{record_id}"
+                    )
+                
+                with col3:
+                    edit_feeling = st.text_area(
+                        "消费感受",
+                        value=str(original_record['感受']) if '感受' in original_record.index and pd.notna(original_record['感受']) else "",
+                        key=f"edit_feeling_{record_id}",
+                        height=80
+                    )
                     edit_note = st.text_input(
                         "备注",
                         value=str(original_record['备注']) if pd.notna(original_record['备注']) else "",
                         key=f"edit_note_{record_id}"
                     )
                 
-                col_update, col_delete = st.columns(2)
+                col_update, col_delete, col_cancel = st.columns(3)
                 
                 with col_update:
-                    update_submitted = st.form_submit_button("💾 更新记录")
+                    update_submitted = st.form_submit_button("💾 更新记录", use_container_width=True)
                 
                 with col_delete:
-                    delete_submitted = st.form_submit_button("🗑️ 删除记录")
+                    delete_submitted = st.form_submit_button("🗑️ 删除记录", use_container_width=True)
             
             if update_submitted:
                 try:
@@ -1572,8 +1871,12 @@ def show_detail_management(df):
                         date_val=edit_date,
                         category=edit_category,
                         amount=edit_amount,
-                        note=edit_note,
-                        payment_method=edit_payment
+                        currency=edit_currency,
+                        payment_method=edit_payment,
+                        location=edit_location,
+                        rating=edit_rating,
+                        feeling=edit_feeling,
+                        note=edit_note
                     )
                     st.success("✅ 记录已更新！")
                     st.rerun()
@@ -1718,72 +2021,139 @@ def main():
         st.markdown("---")
         st.markdown("© 2026 每日消费记录")
     
-    # 主内容区顶部 - 显示当前账本和预算设置
-    # 顶部栏：账本选择器 + 预算设置 + 累计消费
+    # 固定在页面顶部的操作区域
+    st.markdown('<div class="fixed-top-container">', unsafe_allow_html=True)
+    
+    # 标题
     st.markdown("""
     <div style="
         background: rgba(255, 255, 255, 0.85);
         backdrop-filter: blur(15px);
         border-radius: 20px;
-        padding: 1.5rem;
-        margin-bottom: 1.5rem;
+        padding: 1rem 1.5rem;
+        margin-bottom: 1rem;
         border: 1px solid rgba(255, 255, 255, 0.5);
         box-shadow: 0 8px 32px rgba(0, 0, 0, 0.06);
     ">
-        <h2 style="margin: 0 0 1rem 0; color: #2d3748;">� 消费数据分析仪表板</h2>
+        <h1 style="margin: 0; text-align: center;">💰 每日消费记录</h1>
     </div>
     """, unsafe_allow_html=True)
     
-    # 顶部控制栏
-    col_budget, col_stats = st.columns([1, 1])
-    
-    with col_budget:
-        st.markdown("### 📊 预算设置")
-        current_budget = load_budget()
-        new_budget = st.number_input(
-            "月度预算 (元)",
-            min_value=0.0,
-            value=float(current_budget),
-            step=100.0,
-            format="%.2f",
-            key="top_budget_input"
-        )
-        
-        if new_budget != current_budget:
-            save_budget(new_budget)
-            st.success(f"预算已更新为: ¥{new_budget:.2f}")
-    
-    with col_stats:
-        st.markdown("### 📈 累计消费")
-        df = load_data()
-        if not df.empty:
-            total = df['金额'].sum()
-            count = len(df)
-            today = date.today()
-            this_month_start = date(today.year, today.month, 1)
-            this_month_df = df[df['日期'] >= this_month_start]
-            this_month_amount = this_month_df['金额'].sum() if not this_month_df.empty else 0
-            
-            col_stat1, col_stat2 = st.columns(2)
-            with col_stat1:
-                st.metric(
-                    label="本月消费",
-                    value=f"¥{this_month_amount:.2f}",
-                    delta=f"{len(this_month_df)} 笔"
-                )
-            with col_stat2:
-                st.metric(
-                    label="累计消费",
-                    value=f"¥{total:.2f}",
-                    delta=f"{count} 笔"
-                )
-        else:
-            st.info("暂无数据")
-    
-    st.markdown("---")
-    
-    # 快速记账（底部弹窗样式）
+    # 添加消费记录表单（固定在顶部）
     show_add_expense_form()
+    
+    st.markdown('</div>', unsafe_allow_html=True)
+    
+    # 预算设置区域
+    with st.expander("⚙️ 预算设置（总预算 + 类别预算）", expanded=False):
+        st.subheader("📊 预算设置")
+        
+        budget_data = load_full_budget()
+        current_total_budget = budget_data.get('monthly_budget', DEFAULT_MONTHLY_BUDGET)
+        current_category_budgets = budget_data.get('category_budgets', DEFAULT_CATEGORY_BUDGETS.copy())
+        
+        col_total, col_info = st.columns([1, 1])
+        
+        with col_total:
+            new_total_budget = st.number_input(
+                "月度总预算 (元)",
+                min_value=0.0,
+                value=float(current_total_budget),
+                step=100.0,
+                format="%.2f",
+                key="total_budget_input"
+            )
+        
+        with col_info:
+            st.markdown("""
+            <div style="
+                background: rgba(102, 126, 234, 0.1);
+                padding: 1rem;
+                border-radius: 12px;
+                border-left: 4px solid #667eea;
+            ">
+                <strong>💡 提示</strong><br>
+                设置各类别的独立预算，可以更精细地监控消费情况。<br>
+                当某个类别消费超过预算的 90% 时会显示警告，超过 100% 时会显示超支提醒。
+            </div>
+            """, unsafe_allow_html=True)
+        
+        # 类别预算设置
+        st.markdown("### 📂 类别预算设置")
+        
+        # 创建两列布局
+        col_cat1, col_cat2 = st.columns(2)
+        
+        new_category_budgets = {}
+        
+        for i, category in enumerate(DEFAULT_CATEGORIES):
+            col = col_cat1 if i % 2 == 0 else col_cat2
+            with col:
+                default_value = current_category_budgets.get(category, DEFAULT_CATEGORY_BUDGETS.get(category, 0.0))
+                new_category_budgets[category] = st.number_input(
+                    f"{category} 预算 (元)",
+                    min_value=0.0,
+                    value=float(default_value),
+                    step=50.0,
+                    format="%.2f",
+                    key=f"cat_budget_{category}"
+                )
+        
+        # 保存按钮
+        col_save1, col_save2, col_save3 = st.columns([1, 1, 1])
+        with col_save2:
+            if st.button("💾 保存预算设置", type="primary", use_container_width=True):
+                # 保存总预算
+                save_budget(new_total_budget)
+                # 保存类别预算
+                save_category_budgets(new_category_budgets)
+                st.success("✅ 预算设置已保存！")
+                st.rerun()
+    
+    # 统计概览
+    df = load_data()
+    if not df.empty:
+        col_stat1, col_stat2, col_stat3, col_stat4 = st.columns(4)
+        
+        total = df['金额'].sum()
+        count = len(df)
+        today = date.today()
+        this_month_start = date(today.year, today.month, 1)
+        this_month_df = df[df['日期'] >= this_month_start]
+        this_month_amount = this_month_df['金额'].sum() if not this_month_df.empty else 0
+        today_df = df[df['日期'] == today]
+        today_amount = today_df['金额'].sum() if not today_df.empty else 0
+        
+        with col_stat1:
+            st.metric(
+                label="📅 今日消费",
+                value=f"¥{today_amount:.2f}",
+                delta=f"{len(today_df)} 笔"
+            )
+        
+        with col_stat2:
+            st.metric(
+                label="📆 本月消费",
+                value=f"¥{this_month_amount:.2f}",
+                delta=f"{len(this_month_df)} 笔"
+            )
+        
+        with col_stat3:
+            st.metric(
+                label="💰 累计消费",
+                value=f"¥{total:.2f}",
+                delta=f"{count} 笔"
+            )
+        
+        with col_stat4:
+            budget_data = load_full_budget()
+            total_budget = budget_data.get('monthly_budget', DEFAULT_MONTHLY_BUDGET)
+            remaining = max(total_budget - this_month_amount, 0)
+            st.metric(
+                label="💳 本月剩余",
+                value=f"¥{remaining:.2f}",
+                delta=f"预算: ¥{total_budget:.0f}"
+            )
     
     st.markdown("---")
     
