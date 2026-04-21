@@ -1193,7 +1193,15 @@ def show_calendar_view(df):
                 marker_line_color='white',
                 marker_line_width=1.5
             )
-            st.plotly_chart(fig, use_container_width=True)
+            st.plotly_chart(
+                fig, 
+                use_container_width=True,
+                config={
+                    'displayModeBar': False,
+                    'staticPlot': True,
+                    'responsive': False
+                }
+            )
 
 def show_detail_management(df):
     """显示明细管理"""
