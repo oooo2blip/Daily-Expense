@@ -842,6 +842,13 @@ def show_calendar_view(df):
     current_year = current_date.year
     current_month = current_date.month
     
+    # 定义当月开始和结束日期 - 移到最开始确保变量有定义
+    month_start = date(current_year, current_month, 1)
+    if current_month == 12:
+        month_end = date(current_year + 1, 1, 1)
+    else:
+        month_end = date(current_year, current_month + 1, 1)
+    
     # 月份导航
     st.markdown(f"""
     <div class="calendar-container">
@@ -879,6 +886,7 @@ def show_calendar_view(df):
     
     # 按日期聚合数据
     daily_stats = pd.DataFrame()
+    df_analysis = pd.DataFrame()
     
     if not df.empty:
         df_analysis = df.copy()
@@ -1127,11 +1135,26 @@ def show_calendar_view(df):
     # 显示当月统计
     st.markdown("<div style='margin-top: 1rem;'></div>", unsafe_allow_html=True)
     
+    # 确保 month_start 和 month_end 有定义
+    current_date_check = st.session_state.calendar_current_date
+    current_year_check = current_date_check.year
+    current_month_check = current_date_check.month
+    
+    month_start_check = date(current_year_check, current_month_check, 1)
+    if current_month_check == 12:
+        month_end_check = date(current_year_check + 1, 1, 1)
+    else:
+        month_end_check = date(current_year_check, current_month_check + 1, 1)
+    
     # 计算当月统计
-    month_df = df_analysis[
-        (df_analysis['日期'].dt.date >= month_start) &
-        (df_analysis['日期'].dt.date < month_end)
-    ]
+    if not df_analysis.empty:
+        # 筛选当月数据
+        month_df = df_analysis[
+            (df_analysis['日期'].dt.date >= month_start_check) &
+            (df_analysis['日期'].dt.date < month_end_check)
+        ]
+    else:
+        month_df = pd.DataFrame()
     
     if not month_df.empty:
         st.subheader("📊 当月消费统计")
