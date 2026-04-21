@@ -834,10 +834,6 @@ def show_structure_analysis(df):
 
 def show_calendar_view(df):
     """显示日历视图"""
-    if df.empty:
-        st.info("📊 暂无消费数据，无法显示日历视图")
-        return
-    
     # 初始化会话状态中的当前日期
     if 'calendar_current_date' not in st.session_state:
         st.session_state.calendar_current_date = date.today()
@@ -882,24 +878,20 @@ def show_calendar_view(df):
             st.rerun()
     
     # 按日期聚合数据
-    df_analysis = df.copy()
-    df_analysis['日期'] = pd.to_datetime(df_analysis['日期'])
+    daily_stats = pd.DataFrame()
     
-    # 筛选当前月份的数据
-    month_start = date(current_year, current_month, 1)
-    if current_month == 12:
-        month_end = date(current_year + 1, 1, 1)
-    else:
-        month_end = date(current_year, current_month + 1, 1)
-    
-    # 按日期聚合
-    daily_stats = df_analysis.groupby('日期').agg({
-        '金额': 'sum',
-        'id': 'count'
-    }).reset_index()
-    
-    daily_stats.columns = ['日期', '消费金额', '消费笔数']
-    daily_stats['日期'] = daily_stats['日期'].dt.date
+    if not df.empty:
+        df_analysis = df.copy()
+        df_analysis['日期'] = pd.to_datetime(df_analysis['日期'])
+        
+        # 按日期聚合
+        daily_stats = df_analysis.groupby('日期').agg({
+            '金额': 'sum',
+            'id': 'count'
+        }).reset_index()
+        
+        daily_stats.columns = ['日期', '消费金额', '消费笔数']
+        daily_stats['日期'] = daily_stats['日期'].dt.date
     
     # 创建日历数据
     # 获取当月第一天是星期几（0=周一，6=周日）
@@ -921,23 +913,33 @@ def show_calendar_view(df):
     for i in range(first_day_weekday):
         week.append(None)
     
-    # 填充日期
+    # 填充日期 - 确保显示整个月份的所有日期
     for day in range(1, days_in_month + 1):
         current_date_obj = date(current_year, current_month, day)
         
         # 查找该日期的消费数据
-        day_data = daily_stats[daily_stats['日期'] == current_date_obj]
-        
-        if not day_data.empty:
-            amount = day_data.iloc[0]['消费金额']
-            count = day_data.iloc[0]['消费笔数']
-            week.append({
-                'date': current_date_obj,
-                'amount': amount,
-                'count': count,
-                'day': day
-            })
+        if not daily_stats.empty:
+            day_data = daily_stats[daily_stats['日期'] == current_date_obj]
+            
+            if not day_data.empty:
+                amount = day_data.iloc[0]['消费金额']
+                count = day_data.iloc[0]['消费笔数']
+                week.append({
+                    'date': current_date_obj,
+                    'amount': amount,
+                    'count': count,
+                    'day': day
+                })
+            else:
+                # 无消费数据的日期
+                week.append({
+                    'date': current_date_obj,
+                    'amount': 0,
+                    'count': 0,
+                    'day': day
+                })
         else:
+            # 无任何消费数据时，显示所有日期
             week.append({
                 'date': current_date_obj,
                 'amount': 0,
