@@ -57,17 +57,16 @@ def load_data():
 
 def save_data(df):
     """保存消费数据"""
-    # 转换日期为字符串以便序列化
-    if not df.empty and '日期' in df.columns:
-        df['日期'] = df['日期'].apply(lambda x: x.isoformat() if hasattr(x, 'isoformat') else str(x))
+    # 创建副本以避免修改原始 DataFrame
+    df_save = df.copy()
     
-    data = df.to_dict('records')
+    # 转换日期为字符串以便序列化
+    if not df_save.empty and '日期' in df_save.columns:
+        df_save['日期'] = df_save['日期'].apply(lambda x: x.isoformat() if hasattr(x, 'isoformat') else str(x))
+    
+    data = df_save.to_dict('records')
     with open(DATA_FILE, 'w', encoding='utf-8') as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
-    
-    # 转换回日期类型
-    if not df.empty and '日期' in df.columns:
-        df['日期'] = pd.to_datetime(df['日期']).dt.date
 
 def add_expense(date_val, category, amount, note, payment_method):
     """添加新消费记录"""
@@ -397,20 +396,23 @@ def show_trend_analysis(df):
         st.info("📊 暂无消费数据，无法进行趋势分析")
         return
     
+    # 创建副本以避免修改原始 DataFrame 的日期类型
+    df_analysis = df.copy()
+    
     # 按日期聚合
-    df['日期'] = pd.to_datetime(df['日期'])
-    daily_df = df.groupby('日期')['金额'].sum().reset_index()
+    df_analysis['日期'] = pd.to_datetime(df_analysis['日期'])
+    daily_df = df_analysis.groupby('日期')['金额'].sum().reset_index()
     daily_df.columns = ['日期', '消费金额']
     
     # 按周聚合
-    df['周'] = df['日期'].dt.isocalendar().week
-    df['年'] = df['日期'].dt.year
-    weekly_df = df.groupby(['年', '周'])['金额'].sum().reset_index()
+    df_analysis['周'] = df_analysis['日期'].dt.isocalendar().week
+    df_analysis['年'] = df_analysis['日期'].dt.year
+    weekly_df = df_analysis.groupby(['年', '周'])['金额'].sum().reset_index()
     weekly_df['周标识'] = weekly_df['年'].astype(str) + '-W' + weekly_df['周'].astype(str)
     
     # 按月聚合
-    df['月份'] = df['日期'].dt.to_period('M')
-    monthly_df = df.groupby('月份')['金额'].sum().reset_index()
+    df_analysis['月份'] = df_analysis['日期'].dt.to_period('M')
+    monthly_df = df_analysis.groupby('月份')['金额'].sum().reset_index()
     monthly_df['月份'] = monthly_df['月份'].astype(str)
     
     # 图表选项
