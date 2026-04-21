@@ -1613,8 +1613,44 @@ def main():
         st.title("💰 账本管理")
         st.markdown("---")
         
+        # 选择账本
+        st.markdown("### 📚 选择账本")
+        # 账本选择器
+        ledger_options = [f"{l['name']}" for l in ledgers]
+        current_index = next((i for i, l in enumerate(ledgers) if l['id'] == current_ledger['id']), 0)
+        
+        selected_ledger_name = st.selectbox(
+            "选择账本",
+            options=ledger_options,
+            index=current_index,
+            key="ledger_selector_sidebar"
+        )
+        
+        # 切换账本
+        if selected_ledger_name != current_ledger['name']:
+            new_ledger = next((l for l in ledgers if l['name'] == selected_ledger_name), None)
+            if new_ledger:
+                set_current_ledger(new_ledger['id'])
+                st.rerun()
+        
+        # 显示当前账本名称
+        st.markdown(f"""
+        <div style="
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            padding: 0.75rem 1rem;
+            border-radius: 12px;
+            text-align: center;
+            margin-top: 0.5rem;
+            margin-bottom: 1rem;
+        ">
+            <span style="color: white; font-weight: 600;">📖 {current_ledger['name']}</span>
+        </div>
+        """, unsafe_allow_html=True)
+        
+        st.markdown("---")
+        
         # 新建账本按钮
-        st.markdown("### � 新建账本")
+        st.markdown("### 📝 新建账本")
         new_ledger_name = st.text_input("账本名称", key="new_ledger_name")
         if st.button("➕ 创建账本", type="primary"):
             if new_ledger_name.strip():
@@ -1699,43 +1735,10 @@ def main():
     """, unsafe_allow_html=True)
     
     # 顶部控制栏
-    col_ledger, col_budget, col_stats = st.columns([2, 2, 3])
-    
-    with col_ledger:
-        st.markdown("### � 当前账本")
-        # 账本选择器
-        ledger_options = [f"{l['name']}" for l in ledgers]
-        current_index = next((i for i, l in enumerate(ledgers) if l['id'] == current_ledger['id']), 0)
-        
-        selected_ledger_name = st.selectbox(
-            "选择账本",
-            options=ledger_options,
-            index=current_index,
-            key="ledger_selector"
-        )
-        
-        # 切换账本
-        if selected_ledger_name != current_ledger['name']:
-            new_ledger = next((l for l in ledgers if l['name'] == selected_ledger_name), None)
-            if new_ledger:
-                set_current_ledger(new_ledger['id'])
-                st.rerun()
-        
-        # 显示当前账本名称
-        st.markdown(f"""
-        <div style="
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            padding: 0.75rem 1rem;
-            border-radius: 12px;
-            text-align: center;
-            margin-top: 0.5rem;
-        ">
-            <span style="color: white; font-weight: 600;">� {current_ledger['name']}</span>
-        </div>
-        """, unsafe_allow_html=True)
+    col_budget, col_stats = st.columns([1, 1])
     
     with col_budget:
-        st.markdown("### � 预算设置")
+        st.markdown("### 📊 预算设置")
         current_budget = load_budget()
         new_budget = st.number_input(
             "月度预算 (元)",
