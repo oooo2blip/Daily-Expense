@@ -1181,7 +1181,11 @@ def show_calendar_view(df):
                 title_font_size=18,
                 xaxis_title="日期",
                 yaxis_title="消费金额 (元)",
-                showlegend=False
+                showlegend=False,
+                yaxis=dict(
+                    rangemode='nonnegative',
+                    title="消费金额 (元)"
+                )
             )
             fig.update_traces(
                 textposition='outside',
@@ -1426,7 +1430,7 @@ def main():
         "📉 趋势分析",
         "📊 结构分析",
         "� 日历视图",
-        "�📋 明细管理"
+        "�� 明细管理"
     ])
     
     # 加载数据
