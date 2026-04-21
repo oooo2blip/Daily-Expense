@@ -1,168 +1,245 @@
-import json
 import uuid
 from datetime import date, datetime
-from pathlib import Path
 from typing import List, Dict, Any, Optional, Tuple
 
 import pandas as pd
+from sqlalchemy import func, and_
+from sqlalchemy.orm import Session
 
-from ..config import settings, ensure_data_dir
+from ..config import settings
+from ..database import SessionLocal, init_db
+from ..models_db import Ledger as LedgerModel, Expense as ExpenseModel, Budget as BudgetModel
 
 
 class DataHandler:
     def __init__(self):
-        self.data_dir = ensure_data_dir()
-        self.ledgers_file = self.data_dir / "ledgers.json"
+        init_db()
+        self._ensure_default_ledger()
 
-    def _get_ledger_data_file(self, ledger_id: str) -> Path:
-        return self.data_dir / f"ledger_{ledger_id}.json"
+    def _get_session(self) -> Session:
+        return SessionLocal()
 
-    def _get_ledger_budget_file(self, ledger_id: str) -> Path:
-        return self.data_dir / f"budget_{ledger_id}.json"
-
-    # ==================== 账本管理 ====================
-    def load_ledgers(self) -> List[Dict[str, Any]]:
-        if not self.ledgers_file.exists():
-            default_ledgers = [{
-                'id': settings.DEFAULT_LEDGER_ID,
-                'name': '默认账本',
-                'created_at': datetime.now().isoformat(),
-                'is_default': True
-            }]
-            self.save_ledgers(default_ledgers)
-            return default_ledgers
-
+    def _ensure_default_ledger(self):
+        session = self._get_session()
         try:
-            with open(self.ledgers_file, 'r', encoding='utf-8') as f:
-                ledgers = json.load(f)
-                if not any(l['id'] == settings.DEFAULT_LEDGER_ID for l in ledgers):
-                    default_ledger = {
-                        'id': settings.DEFAULT_LEDGER_ID,
-                        'name': '默认账本',
-                        'created_at': datetime.now().isoformat(),
-                        'is_default': True
-                    }
-                    ledgers.insert(0, default_ledger)
-                    self.save_ledgers(ledgers)
-                return ledgers
-        except Exception:
-            default_ledgers = [{
-                'id': settings.DEFAULT_LEDGER_ID,
-                'name': '默认账本',
-                'created_at': datetime.now().isoformat(),
-                'is_default': True
-            }]
-            self.save_ledgers(default_ledgers)
-            return default_ledgers
+            default_ledger = session.query(LedgerModel).filter(
+                LedgerModel.id == settings.DEFAULT_LEDGER_ID
+            ).first()
 
-    def save_ledgers(self, ledgers: List[Dict[str, Any]]):
-        with open(self.ledgers_file, 'w', encoding='utf-8') as f:
-            json.dump(ledgers, f, ensure_ascii=False, indent=2)
+            if not default_ledger:
+                default_ledger = LedgerModel(
+                    id=settings.DEFAULT_LEDGER_ID,
+                    name='默认账本',
+                    is_default=1
+                )
+                session.add(default_ledger)
+                session.commit()
 
-    def create_ledger(self, name: str) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
-        ledgers = self.load_ledgers()
+                default_budget = BudgetModel(
+                    ledger_id=settings.DEFAULT_LEDGER_ID,
+                    monthly_budget=settings.DEFAULT_MONTHLY_BUDGET,
+                    category_budgets=settings.DEFAULT_CATEGORY_BUDGETS.copy()
+                )
+                session.add(default_budget)
+                session.commit()
+        except Exception as e:
+            session.rollback()
+            print(f"Error ensuring default ledger: {e}")
+        finally:
+            session.close()
 
-        if any(l['name'] == name for l in ledgers):
-            return None, "账本名称已存在"
-
-        new_ledger_id = str(uuid.uuid4())[:8]
-        new_ledger = {
-            'id': new_ledger_id,
-            'name': name,
-            'created_at': datetime.now().isoformat(),
-            'is_default': False
+    def _ledger_to_dict(self, ledger: LedgerModel) -> Dict[str, Any]:
+        return {
+            'id': ledger.id,
+            'name': ledger.name,
+            'created_at': ledger.created_at.isoformat() if ledger.created_at else datetime.now().isoformat(),
+            'is_default': bool(ledger.is_default)
         }
 
-        ledgers.append(new_ledger)
-        self.save_ledgers(ledgers)
+    def _expense_to_dict(self, expense: ExpenseModel) -> Dict[str, Any]:
+        return {
+            'id': expense.id,
+            '日期': expense.date.isoformat() if expense.date else '',
+            '类别': expense.category,
+            '金额': float(expense.amount) if expense.amount else 0.0,
+            '币种': expense.currency,
+            '支付方式': expense.payment_method,
+            '地点': expense.location,
+            '评分': expense.rating,
+            '感受': expense.feeling,
+            '备注': expense.note
+        }
 
-        empty_df = pd.DataFrame(columns=[
-            'id', '日期', '类别', '金额', '币种', '支付方式',
-            '地点', '评分', '感受', '备注'
-        ])
-        self.save_data(empty_df, new_ledger_id)
+    def _budget_to_dict(self, budget: BudgetModel) -> Dict[str, Any]:
+        category_budgets = budget.category_budgets or {}
 
-        return new_ledger, None
+        for category in settings.DEFAULT_CATEGORIES:
+            if category not in category_budgets:
+                category_budgets[category] = settings.DEFAULT_CATEGORY_BUDGETS.get(category, 0.0)
+
+        return {
+            'monthly_budget': float(budget.monthly_budget) if budget.monthly_budget else settings.DEFAULT_MONTHLY_BUDGET,
+            'category_budgets': category_budgets,
+            'last_updated': budget.last_updated.isoformat() if budget.last_updated else date.today().isoformat()
+        }
+
+    def load_ledgers(self) -> List[Dict[str, Any]]:
+        session = self._get_session()
+        try:
+            ledgers = session.query(LedgerModel).order_by(LedgerModel.created_at).all()
+            return [self._ledger_to_dict(l) for l in ledgers]
+        finally:
+            session.close()
+
+    def save_ledgers(self, ledgers: List[Dict[str, Any]]):
+        session = self._get_session()
+        try:
+            existing_ids = {l['id'] for l in ledgers}
+            session.query(LedgerModel).filter(~LedgerModel.id.in_(existing_ids)).delete()
+
+            for ledger_data in ledgers:
+                ledger = session.query(LedgerModel).filter(
+                    LedgerModel.id == ledger_data['id']
+                ).first()
+
+                if ledger:
+                    ledger.name = ledger_data['name']
+                    ledger.is_default = 1 if ledger_data.get('is_default') else 0
+                else:
+                    ledger = LedgerModel(
+                        id=ledger_data['id'],
+                        name=ledger_data['name'],
+                        is_default=1 if ledger_data.get('is_default') else 0,
+                        created_at=datetime.fromisoformat(ledger_data['created_at']) if 'created_at' in ledger_data else datetime.now()
+                    )
+                    session.add(ledger)
+
+            session.commit()
+        except Exception as e:
+            session.rollback()
+            raise e
+        finally:
+            session.close()
+
+    def create_ledger(self, name: str) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+        session = self._get_session()
+        try:
+            existing = session.query(LedgerModel).filter(LedgerModel.name == name).first()
+            if existing:
+                return None, "账本名称已存在"
+
+            new_ledger_id = str(uuid.uuid4())[:8]
+            new_ledger = LedgerModel(
+                id=new_ledger_id,
+                name=name,
+                is_default=0
+            )
+            session.add(new_ledger)
+
+            new_budget = BudgetModel(
+                ledger_id=new_ledger_id,
+                monthly_budget=settings.DEFAULT_MONTHLY_BUDGET,
+                category_budgets=settings.DEFAULT_CATEGORY_BUDGETS.copy()
+            )
+            session.add(new_budget)
+
+            session.commit()
+            return self._ledger_to_dict(new_ledger), None
+        except Exception as e:
+            session.rollback()
+            return None, str(e)
+        finally:
+            session.close()
 
     def delete_ledger(self, ledger_id: str) -> Tuple[bool, Optional[str]]:
         if ledger_id == settings.DEFAULT_LEDGER_ID:
             return False, "默认账本不可删除"
 
-        ledgers = self.load_ledgers()
-        ledger_to_delete = next((l for l in ledgers if l['id'] == ledger_id), None)
+        session = self._get_session()
+        try:
+            ledger = session.query(LedgerModel).filter(
+                LedgerModel.id == ledger_id
+            ).first()
 
-        if not ledger_to_delete:
-            return False, "账本不存在"
+            if not ledger:
+                return False, "账本不存在"
 
-        ledgers = [l for l in ledgers if l['id'] != ledger_id]
-        self.save_ledgers(ledgers)
+            session.delete(ledger)
+            session.commit()
+            return True, None
+        except Exception as e:
+            session.rollback()
+            return False, str(e)
+        finally:
+            session.close()
 
-        data_file = self._get_ledger_data_file(ledger_id)
-        budget_file = self._get_ledger_budget_file(ledger_id)
-
-        if data_file.exists():
-            data_file.unlink()
-        if budget_file.exists():
-            budget_file.unlink()
-
-        return True, None
-
-    # ==================== 消费数据管理 ====================
     def load_data(self, ledger_id: str = None) -> pd.DataFrame:
         if ledger_id is None:
             ledger_id = settings.DEFAULT_LEDGER_ID
 
-        data_file = self._get_ledger_data_file(ledger_id)
-        default_columns = [
-            'id', '日期', '类别', '金额', '币种', '支付方式',
-            '地点', '评分', '感受', '备注'
-        ]
-
-        if not data_file.exists():
-            return pd.DataFrame(columns=default_columns)
-
+        session = self._get_session()
         try:
-            with open(data_file, 'r', encoding='utf-8') as f:
-                data = json.load(f)
-                if not data:
-                    return pd.DataFrame(columns=default_columns)
-                df = pd.DataFrame(data)
+            expenses = session.query(ExpenseModel).filter(
+                ExpenseModel.ledger_id == ledger_id
+            ).order_by(ExpenseModel.id).all()
 
-                if '金额' in df.columns:
-                    df['金额'] = pd.to_numeric(df['金额'], errors='coerce')
-                if '日期' in df.columns:
-                    df['日期'] = pd.to_datetime(df['日期']).dt.date
-                if '币种' not in df.columns:
-                    df['币种'] = settings.DEFAULT_CURRENCY
-                if '地点' not in df.columns:
-                    df['地点'] = ''
-                if '评分' not in df.columns:
-                    df['评分'] = 3
-                if '感受' not in df.columns:
-                    df['感受'] = ''
-                if '评分' in df.columns:
-                    df['评分'] = pd.to_numeric(df['评分'], errors='coerce').fillna(3).astype(int)
+            if not expenses:
+                return pd.DataFrame(columns=[
+                    'id', '日期', '类别', '金额', '币种', '支付方式',
+                    '地点', '评分', '感受', '备注'
+                ])
 
-                return df
-        except Exception:
-            return pd.DataFrame(columns=default_columns)
+            data = []
+            for expense in expenses:
+                data.append({
+                    'id': expense.id,
+                    '日期': expense.date,
+                    '类别': expense.category,
+                    '金额': expense.amount,
+                    '币种': expense.currency,
+                    '支付方式': expense.payment_method,
+                    '地点': expense.location,
+                    '评分': expense.rating,
+                    '感受': expense.feeling,
+                    '备注': expense.note
+                })
+
+            df = pd.DataFrame(data)
+            return df
+        finally:
+            session.close()
 
     def save_data(self, df: pd.DataFrame, ledger_id: str = None):
         if ledger_id is None:
             ledger_id = settings.DEFAULT_LEDGER_ID
 
-        df_save = df.copy()
+        session = self._get_session()
+        try:
+            session.query(ExpenseModel).filter(
+                ExpenseModel.ledger_id == ledger_id
+            ).delete()
 
-        if not df_save.empty and '日期' in df_save.columns:
-            df_save['日期'] = df_save['日期'].apply(
-                lambda x: x.isoformat() if hasattr(x, 'isoformat') else str(x)
-            )
+            for _, row in df.iterrows():
+                expense = ExpenseModel(
+                    ledger_id=ledger_id,
+                    date=row['日期'] if pd.notna(row['日期']) else date.today(),
+                    category=row['类别'] if pd.notna(row['类别']) else '其他支出',
+                    amount=float(row['金额']) if pd.notna(row['金额']) else 0.0,
+                    currency=row.get('币种', settings.DEFAULT_CURRENCY) if pd.notna(row.get('币种')) else settings.DEFAULT_CURRENCY,
+                    payment_method=row.get('支付方式', '其他') if pd.notna(row.get('支付方式')) else '其他',
+                    location=row.get('地点', '') if pd.notna(row.get('地点')) else '',
+                    rating=int(row.get('评分', 3)) if pd.notna(row.get('评分')) else 3,
+                    feeling=row.get('感受', '') if pd.notna(row.get('感受')) else '',
+                    note=row.get('备注', '') if pd.notna(row.get('备注')) else ''
+                )
+                session.add(expense)
 
-        data_file = self._get_ledger_data_file(ledger_id)
-        data = df_save.to_dict('records')
-
-        with open(data_file, 'w', encoding='utf-8') as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+            session.commit()
+        except Exception as e:
+            session.rollback()
+            raise e
+        finally:
+            session.close()
 
     def add_expense(
         self,
@@ -177,25 +254,31 @@ class DataHandler:
         note: str,
         ledger_id: str = None
     ) -> int:
-        df = self.load_data(ledger_id)
-        new_id = 1 if df.empty else int(df['id'].max()) + 1
+        if ledger_id is None:
+            ledger_id = settings.DEFAULT_LEDGER_ID
 
-        new_record = {
-            'id': new_id,
-            '日期': date_val,
-            '类别': category,
-            '金额': amount,
-            '币种': currency,
-            '支付方式': payment_method,
-            '地点': location,
-            '评分': rating,
-            '感受': feeling,
-            '备注': note
-        }
-
-        df = pd.concat([df, pd.DataFrame([new_record])], ignore_index=True)
-        self.save_data(df, ledger_id)
-        return new_id
+        session = self._get_session()
+        try:
+            expense = ExpenseModel(
+                ledger_id=ledger_id,
+                date=date_val,
+                category=category,
+                amount=amount,
+                currency=currency,
+                payment_method=payment_method,
+                location=location,
+                rating=rating,
+                feeling=feeling,
+                note=note
+            )
+            session.add(expense)
+            session.commit()
+            return expense.id
+        except Exception as e:
+            session.rollback()
+            raise e
+        finally:
+            session.close()
 
     def update_expense(
         self,
@@ -203,133 +286,240 @@ class DataHandler:
         updates: Dict[str, Any],
         ledger_id: str = None
     ) -> bool:
-        df = self.load_data(ledger_id)
+        if ledger_id is None:
+            ledger_id = settings.DEFAULT_LEDGER_ID
 
-        if expense_id not in df['id'].values:
+        session = self._get_session()
+        try:
+            expense = session.query(ExpenseModel).filter(
+                ExpenseModel.id == expense_id,
+                ExpenseModel.ledger_id == ledger_id
+            ).first()
+
+            if not expense:
+                return False
+
+            field_mapping = {
+                '日期': 'date',
+                '类别': 'category',
+                '金额': 'amount',
+                '币种': 'currency',
+                '支付方式': 'payment_method',
+                '地点': 'location',
+                '评分': 'rating',
+                '感受': 'feeling',
+                '备注': 'note'
+            }
+
+            for key, value in updates.items():
+                if value is not None:
+                    db_field = field_mapping.get(key)
+                    if db_field and hasattr(expense, db_field):
+                        setattr(expense, db_field, value)
+
+            session.commit()
+            return True
+        except Exception as e:
+            session.rollback()
+            print(f"Error updating expense: {e}")
             return False
-
-        for key, value in updates.items():
-            if key in df.columns and value is not None:
-                df.loc[df['id'] == expense_id, key] = value
-
-        self.save_data(df, ledger_id)
-        return True
+        finally:
+            session.close()
 
     def delete_expense(self, expense_id: int, ledger_id: str = None) -> bool:
-        df = self.load_data(ledger_id)
+        if ledger_id is None:
+            ledger_id = settings.DEFAULT_LEDGER_ID
 
-        if expense_id not in df['id'].values:
+        session = self._get_session()
+        try:
+            expense = session.query(ExpenseModel).filter(
+                ExpenseModel.id == expense_id,
+                ExpenseModel.ledger_id == ledger_id
+            ).first()
+
+            if not expense:
+                return False
+
+            session.delete(expense)
+            session.commit()
+            return True
+        except Exception as e:
+            session.rollback()
             return False
+        finally:
+            session.close()
 
-        df = df[df['id'] != expense_id]
-        self.save_data(df, ledger_id)
-        return True
-
-    # ==================== 预算管理 ====================
     def load_full_budget(self, ledger_id: str = None) -> Dict[str, Any]:
         if ledger_id is None:
             ledger_id = settings.DEFAULT_LEDGER_ID
 
-        budget_file = self._get_ledger_budget_file(ledger_id)
-
-        if not budget_file.exists():
-            return {
-                'monthly_budget': settings.DEFAULT_MONTHLY_BUDGET,
-                'category_budgets': settings.DEFAULT_CATEGORY_BUDGETS.copy(),
-                'last_updated': date.today().isoformat()
-            }
-
+        session = self._get_session()
         try:
-            with open(budget_file, 'r', encoding='utf-8') as f:
-                budget_data = json.load(f)
-                if 'category_budgets' not in budget_data:
-                    budget_data['category_budgets'] = settings.DEFAULT_CATEGORY_BUDGETS.copy()
-                else:
-                    for category in settings.DEFAULT_CATEGORIES:
-                        if category not in budget_data['category_budgets']:
-                            budget_data['category_budgets'][category] = settings.DEFAULT_CATEGORY_BUDGETS.get(category, 0.0)
-                if 'monthly_budget' not in budget_data:
-                    budget_data['monthly_budget'] = settings.DEFAULT_MONTHLY_BUDGET
-                return budget_data
-        except Exception:
-            return {
-                'monthly_budget': settings.DEFAULT_MONTHLY_BUDGET,
-                'category_budgets': settings.DEFAULT_CATEGORY_BUDGETS.copy(),
-                'last_updated': date.today().isoformat()
-            }
+            budget = session.query(BudgetModel).filter(
+                BudgetModel.ledger_id == ledger_id
+            ).first()
+
+            if not budget:
+                return {
+                    'monthly_budget': settings.DEFAULT_MONTHLY_BUDGET,
+                    'category_budgets': settings.DEFAULT_CATEGORY_BUDGETS.copy(),
+                    'last_updated': date.today().isoformat()
+                }
+
+            return self._budget_to_dict(budget)
+        finally:
+            session.close()
 
     def save_full_budget(self, budget_data: Dict[str, Any], ledger_id: str = None):
         if ledger_id is None:
             ledger_id = settings.DEFAULT_LEDGER_ID
 
-        budget_file = self._get_ledger_budget_file(ledger_id)
-        budget_data['last_updated'] = date.today().isoformat()
+        session = self._get_session()
+        try:
+            budget = session.query(BudgetModel).filter(
+                BudgetModel.ledger_id == ledger_id
+            ).first()
 
-        with open(budget_file, 'w', encoding='utf-8') as f:
-            json.dump(budget_data, f, ensure_ascii=False, indent=2)
+            if budget:
+                if 'monthly_budget' in budget_data:
+                    budget.monthly_budget = budget_data['monthly_budget']
+                if 'category_budgets' in budget_data:
+                    budget.category_budgets = budget_data['category_budgets']
+            else:
+                budget = BudgetModel(
+                    ledger_id=ledger_id,
+                    monthly_budget=budget_data.get('monthly_budget', settings.DEFAULT_MONTHLY_BUDGET),
+                    category_budgets=budget_data.get('category_budgets', settings.DEFAULT_CATEGORY_BUDGETS.copy())
+                )
+                session.add(budget)
 
-    # ==================== 统计分析 ====================
+            session.commit()
+        except Exception as e:
+            session.rollback()
+            raise e
+        finally:
+            session.close()
+
     def get_overview_stats(self, ledger_id: str = None) -> Dict[str, Any]:
-        df = self.load_data(ledger_id)
-        budget_data = self.load_full_budget(ledger_id)
+        if ledger_id is None:
+            ledger_id = settings.DEFAULT_LEDGER_ID
 
         today = date.today()
         this_month_start = date(today.year, today.month, 1)
 
-        today_df = df[df['日期'] == today]
-        this_month_df = df[df['日期'] >= this_month_start]
+        session = self._get_session()
+        try:
+            today_query = session.query(
+                func.sum(ExpenseModel.amount).label('total'),
+                func.count(ExpenseModel.id).label('count')
+            ).filter(
+                ExpenseModel.ledger_id == ledger_id,
+                ExpenseModel.date == today
+            ).first()
 
-        today_amount = today_df['金额'].sum() if not today_df.empty else 0
-        today_count = len(today_df)
+            today_amount = float(today_query.total) if today_query.total else 0.0
+            today_count = today_query.count if today_query.count else 0
 
-        this_month_amount = this_month_df['金额'].sum() if not this_month_df.empty else 0
-        this_month_count = len(this_month_df)
+            month_query = session.query(
+                func.sum(ExpenseModel.amount).label('total'),
+                func.count(ExpenseModel.id).label('count')
+            ).filter(
+                ExpenseModel.ledger_id == ledger_id,
+                ExpenseModel.date >= this_month_start
+            ).first()
 
-        total_amount = df['金额'].sum() if not df.empty else 0
-        total_count = len(df)
+            this_month_amount = float(month_query.total) if month_query.total else 0.0
+            this_month_count = month_query.count if month_query.count else 0
 
-        days_with_spending = df['日期'].nunique() if not df.empty else 0
-        avg_per_day = total_amount / days_with_spending if days_with_spending > 0 else 0
+            total_query = session.query(
+                func.sum(ExpenseModel.amount).label('total'),
+                func.count(ExpenseModel.id).label('count'),
+                func.count(func.distinct(ExpenseModel.date)).label('days')
+            ).filter(
+                ExpenseModel.ledger_id == ledger_id
+            ).first()
 
-        total_budget = budget_data.get('monthly_budget', settings.DEFAULT_MONTHLY_BUDGET)
-        remaining = max(total_budget - this_month_amount, 0)
-        budget_percentage = (this_month_amount / total_budget) * 100 if total_budget > 0 else 0
+            total_amount = float(total_query.total) if total_query.total else 0.0
+            total_count = total_query.count if total_query.count else 0
+            days_with_spending = total_query.days if total_query.days else 0
 
-        return {
-            '今日消费': float(today_amount),
-            '今日笔数': today_count,
-            '本月消费': float(this_month_amount),
-            '本月笔数': this_month_count,
-            '累计消费': float(total_amount),
-            '累计笔数': total_count,
-            '日均消费': float(avg_per_day),
-            '总预算': float(total_budget),
-            '剩余预算': float(remaining),
-            '预算使用率': float(budget_percentage)
-        }
+            avg_per_day = total_amount / days_with_spending if days_with_spending > 0 else 0
+
+            budget = self.load_full_budget(ledger_id)
+            total_budget = budget.get('monthly_budget', settings.DEFAULT_MONTHLY_BUDGET)
+            remaining = max(total_budget - this_month_amount, 0)
+            budget_percentage = (this_month_amount / total_budget) * 100 if total_budget > 0 else 0
+
+            return {
+                '今日消费': today_amount,
+                '今日笔数': today_count,
+                '本月消费': this_month_amount,
+                '本月笔数': this_month_count,
+                '累计消费': total_amount,
+                '累计笔数': total_count,
+                '日均消费': avg_per_day,
+                '总预算': total_budget,
+                '剩余预算': remaining,
+                '预算使用率': budget_percentage
+            }
+        finally:
+            session.close()
 
     def get_category_stats(self, ledger_id: str = None) -> List[Dict[str, Any]]:
-        df = self.load_data(ledger_id)
+        if ledger_id is None:
+            ledger_id = settings.DEFAULT_LEDGER_ID
 
-        if df.empty:
-            return []
+        session = self._get_session()
+        try:
+            results = session.query(
+                ExpenseModel.category,
+                func.sum(ExpenseModel.amount).label('总金额'),
+                func.count(ExpenseModel.id).label('消费次数')
+            ).filter(
+                ExpenseModel.ledger_id == ledger_id
+            ).group_by(
+                ExpenseModel.category
+            ).order_by(
+                func.sum(ExpenseModel.amount).desc()
+            ).all()
 
-        category_df = df.groupby('类别')['金额'].agg(['sum', 'count']).reset_index()
-        category_df.columns = ['类别', '总金额', '消费次数']
-        category_df = category_df.sort_values('总金额', ascending=False)
-
-        return category_df.to_dict('records')
+            return [
+                {
+                    '类别': r.category,
+                    '总金额': float(r.总金额) if r.总金额 else 0.0,
+                    '消费次数': r.消费次数 if r.消费次数 else 0
+                }
+                for r in results
+            ]
+        finally:
+            session.close()
 
     def get_payment_stats(self, ledger_id: str = None) -> List[Dict[str, Any]]:
-        df = self.load_data(ledger_id)
+        if ledger_id is None:
+            ledger_id = settings.DEFAULT_LEDGER_ID
 
-        if df.empty:
-            return []
+        session = self._get_session()
+        try:
+            results = session.query(
+                ExpenseModel.payment_method,
+                func.sum(ExpenseModel.amount).label('总金额'),
+                func.count(ExpenseModel.id).label('消费次数')
+            ).filter(
+                ExpenseModel.ledger_id == ledger_id
+            ).group_by(
+                ExpenseModel.payment_method
+            ).all()
 
-        payment_df = df.groupby('支付方式')['金额'].agg(['sum', 'count']).reset_index()
-        payment_df.columns = ['支付方式', '总金额', '消费次数']
-
-        return payment_df.to_dict('records')
+            return [
+                {
+                    '支付方式': r.payment_method,
+                    '总金额': float(r.总金额) if r.总金额 else 0.0,
+                    '消费次数': r.消费次数 if r.消费次数 else 0
+                }
+                for r in results
+            ]
+        finally:
+            session.close()
 
     def get_daily_stats(
         self,
@@ -337,47 +527,73 @@ class DataHandler:
         end_date: date = None,
         ledger_id: str = None
     ) -> List[Dict[str, Any]]:
-        df = self.load_data(ledger_id)
+        if ledger_id is None:
+            ledger_id = settings.DEFAULT_LEDGER_ID
 
-        if df.empty:
-            return []
+        session = self._get_session()
+        try:
+            query = session.query(
+                ExpenseModel.date,
+                func.sum(ExpenseModel.amount).label('消费金额'),
+                func.count(ExpenseModel.id).label('消费笔数')
+            ).filter(
+                ExpenseModel.ledger_id == ledger_id
+            )
 
-        df_analysis = df.copy()
-        df_analysis['日期'] = pd.to_datetime(df_analysis['日期'])
+            if start_date:
+                query = query.filter(ExpenseModel.date >= start_date)
+            if end_date:
+                query = query.filter(ExpenseModel.date <= end_date)
 
-        if start_date:
-            df_analysis = df_analysis[df_analysis['日期'].dt.date >= start_date]
-        if end_date:
-            df_analysis = df_analysis[df_analysis['日期'].dt.date <= end_date]
+            results = query.group_by(
+                ExpenseModel.date
+            ).order_by(
+                ExpenseModel.date
+            ).all()
 
-        daily_stats = df_analysis.groupby('日期').agg({
-            '金额': 'sum',
-            'id': 'count'
-        }).reset_index()
-
-        daily_stats.columns = ['日期', '消费金额', '消费笔数']
-        daily_stats['日期'] = daily_stats['日期'].dt.date
-
-        return daily_stats.to_dict('records')
+            return [
+                {
+                    '日期': r.date,
+                    '消费金额': float(r.消费金额) if r.消费金额 else 0.0,
+                    '消费笔数': r.消费笔数 if r.消费笔数 else 0
+                }
+                for r in results
+            ]
+        finally:
+            session.close()
 
     def get_monthly_stats(
         self,
         ledger_id: str = None
     ) -> List[Dict[str, Any]]:
-        df = self.load_data(ledger_id)
+        if ledger_id is None:
+            ledger_id = settings.DEFAULT_LEDGER_ID
 
-        if df.empty:
-            return []
+        session = self._get_session()
+        try:
+            from sqlalchemy import extract
 
-        df_analysis = df.copy()
-        df_analysis['日期'] = pd.to_datetime(df_analysis['日期'])
-        df_analysis['月份'] = df_analysis['日期'].dt.to_period('M')
+            results = session.query(
+                extract('year', ExpenseModel.date).label('year'),
+                extract('month', ExpenseModel.date).label('month'),
+                func.sum(ExpenseModel.amount).label('消费金额')
+            ).filter(
+                ExpenseModel.ledger_id == ledger_id
+            ).group_by(
+                'year', 'month'
+            ).order_by(
+                'year', 'month'
+            ).all()
 
-        monthly_stats = df_analysis.groupby('月份')['金额'].sum().reset_index()
-        monthly_stats['月份'] = monthly_stats['月份'].astype(str)
-        monthly_stats.columns = ['月份', '消费金额']
-
-        return monthly_stats.to_dict('records')
+            return [
+                {
+                    '月份': f"{int(r.year)}-{int(r.month):02d}",
+                    '消费金额': float(r.消费金额) if r.消费金额 else 0.0
+                }
+                for r in results
+            ]
+        finally:
+            session.close()
 
 
 data_handler = DataHandler()

@@ -1,6 +1,7 @@
 from pydantic_settings import BaseSettings
 from pathlib import Path
 from typing import List
+import os
 
 
 class Settings(BaseSettings):
@@ -14,6 +15,20 @@ class Settings(BaseSettings):
     
     # 默认账本ID
     DEFAULT_LEDGER_ID: str = "default"
+    
+    # 数据库配置
+    DATABASE_URL: str = ""
+    DATABASE_NAME: str = "expense.db"
+    
+    @property
+    def database_path(self) -> str:
+        if self.DATABASE_URL:
+            return self.DATABASE_URL
+        
+        data_path = Path(self.DATA_DIR)
+        data_path.mkdir(parents=True, exist_ok=True)
+        db_path = data_path / self.DATABASE_NAME
+        return f"sqlite:///{db_path}"
     
     # 默认消费类别
     DEFAULT_CATEGORIES: List[str] = [
