@@ -22,9 +22,17 @@ async def get_expenses(
     page_size: int = Query(50, ge=1, le=200, description="每页数量")
 ):
     """获取消费记录列表，支持筛选和分页"""
-    df = data_handler.load_data(ledger_id)
+    result = data_handler.get_expenses(
+        ledger_id=ledger_id,
+        category=category,
+        payment_method=payment_method,
+        start_date=start_date,
+        end_date=end_date,
+        page=page,
+        page_size=page_size
+    )
 
-    if df.empty:
+    if result['total'] == 0:
         return ApiResponse(
             success=True,
             message="暂无消费记录",
@@ -37,45 +45,10 @@ async def get_expenses(
             }
         )
 
-    filtered_df = df.copy()
-
-    if category:
-        filtered_df = filtered_df[filtered_df['类别'] == category]
-
-    if payment_method:
-        filtered_df = filtered_df[filtered_df['支付方式'] == payment_method]
-
-    if start_date:
-        filtered_df = filtered_df[filtered_df['日期'] >= start_date]
-
-    if end_date:
-        filtered_df = filtered_df[filtered_df['日期'] <= end_date]
-
-    filtered_df = filtered_df.sort_values('日期', ascending=False)
-
-    total = len(filtered_df)
-    total_pages = (total + page_size - 1) // page_size
-    start_idx = (page - 1) * page_size
-    end_idx = start_idx + page_size
-
-    items_df = filtered_df.iloc[start_idx:end_idx]
-
-    items = items_df.to_dict('records')
-
-    for item in items:
-        if '日期' in item:
-            item['日期'] = item['日期'].isoformat() if hasattr(item['日期'], 'isoformat') else str(item['日期'])
-
     return ApiResponse(
         success=True,
-        message=f"获取消费记录成功，共 {total} 条",
-        data={
-            "items": items,
-            "total": total,
-            "page": page,
-            "page_size": page_size,
-            "total_pages": total_pages
-        }
+        message=f"获取消费记录成功，共 {result['total']} 条",
+        data=result
     )
 
 
@@ -85,9 +58,9 @@ async def get_expense(
     ledger_id: str = Query("default", description="账本ID")
 ):
     """获取单个消费记录"""
-    df = data_handler.load_data(ledger_id)
+    expense = data_handler.get_expense_by_id(expense_id, ledger_id)
 
-    if df.empty or expense_id not in df['id'].values:
+    if not expense:
         raise HTTPException(
             status_code=404,
             detail=ErrorResponse(
@@ -97,15 +70,10 @@ async def get_expense(
             ).dict()
         )
 
-    record = df[df['id'] == expense_id].iloc[0].to_dict()
-
-    if '日期' in record:
-        record['日期'] = record['日期'].isoformat() if hasattr(record['日期'], 'isoformat') else str(record['日期'])
-
     return ApiResponse(
         success=True,
         message="获取消费记录成功",
-        data=record
+        data=expense
     )
 
 
@@ -152,9 +120,9 @@ async def update_expense(
     ledger_id: str = Query("default", description="账本ID")
 ):
     """更新消费记录"""
-    df = data_handler.load_data(ledger_id)
+    existing = data_handler.get_expense_by_id(expense_id, ledger_id)
 
-    if df.empty or expense_id not in df['id'].values:
+    if not existing:
         raise HTTPException(
             status_code=404,
             detail=ErrorResponse(
@@ -198,9 +166,9 @@ async def delete_expense(
     ledger_id: str = Query("default", description="账本ID")
 ):
     """删除消费记录"""
-    df = data_handler.load_data(ledger_id)
+    existing = data_handler.get_expense_by_id(expense_id, ledger_id)
 
-    if df.empty or expense_id not in df['id'].values:
+    if not existing:
         raise HTTPException(
             status_code=404,
             detail=ErrorResponse(
@@ -243,8 +211,8 @@ async def get_daily_stats(
     )
 
     for item in daily_stats:
-        if '日期' in item:
-            item['日期'] = item['日期'].isoformat() if hasattr(item['日期'], 'isoformat') else str(item['日期'])
+        if '日期' in item and hasattr(item['日期'], 'isoformat'):
+            item['日期'] = item['日期'].isoformat()
 
     return ApiResponse(
         success=True,
