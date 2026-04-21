@@ -719,15 +719,78 @@ def apply_custom_styles():
         box-shadow: 0 4px 15px rgba(102, 126, 234, 0.3);
     }
     
-    /* 固定顶部操作栏样式 */
+    /* 固定顶部导航栏样式 */
     .fixed-top-container {
         position: sticky;
         top: 0;
         z-index: 1000;
-        background: linear-gradient(135deg, #f5f7fa 0%, #e4e8ec 100%);
-        padding-top: 0.5rem;
-        padding-bottom: 0.5rem;
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        padding: 0.75rem 1rem;
+        margin-bottom: 1.5rem;
+        border-radius: 0 0 20px 20px;
+        box-shadow: 0 4px 20px rgba(102, 126, 234, 0.3);
+    }
+    
+    .navbar-title {
+        color: white;
+        font-size: 1.5rem;
+        font-weight: 700;
+        margin: 0;
+        white-space: nowrap;
+    }
+    
+    .navbar-stats {
+        display: flex;
+        gap: 1rem;
+        align-items: center;
+    }
+    
+    .navbar-stat-item {
+        background: rgba(255, 255, 255, 0.15);
+        padding: 0.5rem 1rem;
+        border-radius: 12px;
+        text-align: center;
+        min-width: 100px;
+    }
+    
+    .navbar-stat-label {
+        color: rgba(255, 255, 255, 0.8);
+        font-size: 0.75rem;
+        margin-bottom: 0.25rem;
+    }
+    
+    .navbar-stat-value {
+        color: white;
+        font-size: 1.1rem;
+        font-weight: 700;
+    }
+    
+    /* 紧凑表单样式 */
+    .compact-form-container {
+        background: rgba(255, 255, 255, 0.95);
+        backdrop-filter: blur(15px);
+        border-radius: 16px;
+        padding: 1rem;
+        border: 1px solid rgba(255, 255, 255, 0.5);
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
         margin-bottom: 1rem;
+    }
+    
+    /* 快速记账按钮样式 */
+    .quick-add-btn {
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%) !important;
+        color: white !important;
+        border-radius: 12px !important;
+        padding: 0.5rem 1.5rem !important;
+        font-weight: 600 !important;
+        border: none !important;
+        transition: all 0.3s ease !important;
+        box-shadow: 0 4px 15px rgba(102, 126, 234, 0.3) !important;
+    }
+    
+    .quick-add-btn:hover {
+        transform: translateY(-2px) !important;
+        box-shadow: 0 6px 20px rgba(102, 126, 234, 0.4) !important;
     }
     
     .expense-form-container {
@@ -933,69 +996,94 @@ def show_budget_progress(df):
     
     return monthly_budget
 
-def show_add_expense_form():
-    """显示添加记录的表单（固定在页面顶部）"""
+def show_compact_add_form():
+    """显示紧凑的添加记录表单（使用expander）"""
     
-    st.markdown("""
-    <div class="expense-form-container">
-        <h3 style="margin: 0 0 1rem 0; color: #2d3748;">💰 添加消费记录</h3>
-    </div>
-    """, unsafe_allow_html=True)
+    # 初始化会话状态
+    if 'show_quick_add' not in st.session_state:
+        st.session_state.show_quick_add = False
     
-    # 表单字段
-    col1, col2, col3 = st.columns(3)
-    
-    with col1:
-        date_val = st.date_input("日期", value=date.today(), key="add_date")
-        category = st.selectbox("类别", options=DEFAULT_CATEGORIES, key="add_category")
-        amount = st.number_input("金额", min_value=0.01, step=0.01, format="%.2f", key="add_amount")
-        currency = st.selectbox("币种", options=DEFAULT_CURRENCIES, index=0, key="add_currency")
-    
-    with col2:
-        payment_method = st.selectbox("支付方式", options=DEFAULT_PAYMENT_METHODS, key="add_payment")
-        location = st.text_input("消费地点 (可选)", key="add_location")
-        rating = st.selectbox(
-            "消费评分",
-            options=RATING_OPTIONS,
-            format_func=lambda x: RATING_LABELS[x],
-            index=2,
-            key="add_rating"
-        )
-    
-    with col3:
-        feeling = st.text_area("消费感受 (可选)", key="add_feeling", height=80)
-        note = st.text_input("备注 (可选)", key="add_note")
-    
-    # 显示评分预览
-    if rating:
-        stars = "⭐" * rating + "☆" * (5 - rating)
-        st.markdown(f"<div style='text-align: center; margin-top: 0.5rem; font-size: 1.2rem;'>评分: {stars} ({RATING_LABELS[rating]})</div>", unsafe_allow_html=True)
-    
-    col_btn1, col_btn2, col_btn3 = st.columns([1, 1, 1])
-    
-    with col_btn2:
-        if st.button("💾 保存记录", type="primary", key="save_expense_btn", use_container_width=True):
-            if amount <= 0:
-                st.error("请输入有效的金额！")
-            else:
-                try:
-                    add_expense(
-                        date_val=date_val,
-                        category=category,
-                        amount=amount,
-                        currency=currency,
-                        payment_method=payment_method,
-                        location=location,
-                        rating=rating,
-                        feeling=feeling,
-                        note=note
-                    )
-                    st.success(f"✅ 记录已保存！{category}: {currency} {amount:.2f}")
-                    st.rerun()
-                except Exception as e:
-                    st.error(f"保存失败：{str(e)}")
-    
-    st.markdown("---")
+    # 使用expander来折叠/展开表单
+    with st.expander("➕ 快速记账", expanded=st.session_state.show_quick_add):
+        # 核心字段（第一行）
+        col1, col2, col3, col4, col5 = st.columns([1.5, 1.5, 1, 1, 1])
+        
+        with col1:
+            date_val = st.date_input("日期", value=date.today(), key="quick_add_date", label_visibility="collapsed")
+        
+        with col2:
+            category = st.selectbox("类别", options=DEFAULT_CATEGORIES, key="quick_add_category", label_visibility="collapsed")
+        
+        with col3:
+            amount = st.number_input("金额", min_value=0.01, step=0.01, format="%.2f", key="quick_add_amount", label_visibility="collapsed")
+        
+        with col4:
+            currency = st.selectbox("币种", options=DEFAULT_CURRENCIES, index=0, key="quick_add_currency", label_visibility="collapsed")
+        
+        with col5:
+            payment_method = st.selectbox("支付方式", options=DEFAULT_PAYMENT_METHODS, key="quick_add_payment", label_visibility="collapsed")
+        
+        # 可选字段（第二行，使用展开器）
+        with st.expander("📍 更多选项（地点、评分、感受、备注）", expanded=False):
+            col_opt1, col_opt2, col_opt3 = st.columns(3)
+            
+            with col_opt1:
+                location = st.text_input("消费地点", key="quick_add_location", placeholder="例如：星巴克、超市")
+                rating = st.selectbox(
+                    "消费评分",
+                    options=RATING_OPTIONS,
+                    format_func=lambda x: RATING_LABELS[x],
+                    index=2,
+                    key="quick_add_rating"
+                )
+                # 保存到会话状态
+                if 'quick_add_location_val' not in st.session_state:
+                    st.session_state.quick_add_location_val = ""
+                st.session_state.quick_add_location_val = location
+                st.session_state.quick_add_rating_val = rating
+            
+            with col_opt2:
+                feeling = st.text_area("消费感受", key="quick_add_feeling", height=60, placeholder="记录消费体验...")
+                st.session_state.quick_add_feeling_val = feeling
+            
+            with col_opt3:
+                note = st.text_input("备注", key="quick_add_note", placeholder="其他备注信息")
+                st.session_state.quick_add_note_val = note
+        
+        # 保存按钮
+        col_btn1, col_btn2, col_btn3 = st.columns([2, 1, 2])
+        
+        with col_btn2:
+            if st.button("💾 保存", type="primary", key="quick_save_btn", use_container_width=True):
+                if amount <= 0:
+                    st.error("请输入有效的金额！")
+                else:
+                    # 从会话状态获取可选字段的值
+                    location = st.session_state.get('quick_add_location_val', "")
+                    rating = st.session_state.get('quick_add_rating_val', 3)
+                    feeling = st.session_state.get('quick_add_feeling_val', "")
+                    note = st.session_state.get('quick_add_note_val', "")
+                    
+                    try:
+                        add_expense(
+                            date_val=date_val,
+                            category=category,
+                            amount=amount,
+                            currency=currency,
+                            payment_method=payment_method,
+                            location=location,
+                            rating=rating,
+                            feeling=feeling,
+                            note=note
+                        )
+                        st.success(f"✅ {category}: {currency} {amount:.2f}")
+                        # 清除会话状态
+                        for key in ['quick_add_location_val', 'quick_add_rating_val', 'quick_add_feeling_val', 'quick_add_note_val']:
+                            if key in st.session_state:
+                                del st.session_state[key]
+                        st.rerun()
+                    except Exception as e:
+                        st.error(f"保存失败：{str(e)}")
 
 def show_overview(df):
     """显示消费概览"""
@@ -2021,139 +2109,162 @@ def main():
         st.markdown("---")
         st.markdown("© 2026 每日消费记录")
     
-    # 固定在页面顶部的操作区域
+    # 加载数据用于统计
+    df = load_data()
+    today = date.today()
+    this_month_start = date(today.year, today.month, 1)
+    this_month_df = df[df['日期'] >= this_month_start]
+    this_month_amount = this_month_df['金额'].sum() if not this_month_df.empty else 0
+    today_df = df[df['日期'] == today]
+    today_amount = today_df['金额'].sum() if not today_df.empty else 0
+    
+    # 预算数据
+    budget_data = load_full_budget()
+    total_budget = budget_data.get('monthly_budget', DEFAULT_MONTHLY_BUDGET)
+    remaining = max(total_budget - this_month_amount, 0)
+    
+    # 固定顶部导航栏
     st.markdown('<div class="fixed-top-container">', unsafe_allow_html=True)
     
-    # 标题
-    st.markdown("""
-    <div style="
-        background: rgba(255, 255, 255, 0.85);
-        backdrop-filter: blur(15px);
-        border-radius: 20px;
-        padding: 1rem 1.5rem;
-        margin-bottom: 1rem;
-        border: 1px solid rgba(255, 255, 255, 0.5);
-        box-shadow: 0 8px 32px rgba(0, 0, 0, 0.06);
-    ">
-        <h1 style="margin: 0; text-align: center;">💰 每日消费记录</h1>
-    </div>
-    """, unsafe_allow_html=True)
+    # 导航栏内容：标题 + 统计 + 快速操作
+    col_title, col_stats, col_actions = st.columns([2, 4, 2])
     
-    # 添加消费记录表单（固定在顶部）
-    show_add_expense_form()
+    with col_title:
+        st.markdown(f"""
+        <div class="navbar-title">💰 每日消费</div>
+        <div style="color: rgba(255,255,255,0.7); font-size: 0.8rem; margin-top: 0.25rem;">
+            {today.strftime('%Y年%m月%d日')}
+        </div>
+        """, unsafe_allow_html=True)
     
-    st.markdown('</div>', unsafe_allow_html=True)
-    
-    # 预算设置区域
-    with st.expander("⚙️ 预算设置（总预算 + 类别预算）", expanded=False):
-        st.subheader("📊 预算设置")
+    with col_stats:
+        # 紧凑的统计显示
+        stat_col1, stat_col2, stat_col3, stat_col4 = st.columns(4)
         
-        budget_data = load_full_budget()
-        current_total_budget = budget_data.get('monthly_budget', DEFAULT_MONTHLY_BUDGET)
-        current_category_budgets = budget_data.get('category_budgets', DEFAULT_CATEGORY_BUDGETS.copy())
-        
-        col_total, col_info = st.columns([1, 1])
-        
-        with col_total:
-            new_total_budget = st.number_input(
-                "月度总预算 (元)",
-                min_value=0.0,
-                value=float(current_total_budget),
-                step=100.0,
-                format="%.2f",
-                key="total_budget_input"
-            )
-        
-        with col_info:
-            st.markdown("""
-            <div style="
-                background: rgba(102, 126, 234, 0.1);
-                padding: 1rem;
-                border-radius: 12px;
-                border-left: 4px solid #667eea;
-            ">
-                <strong>💡 提示</strong><br>
-                设置各类别的独立预算，可以更精细地监控消费情况。<br>
-                当某个类别消费超过预算的 90% 时会显示警告，超过 100% 时会显示超支提醒。
+        with stat_col1:
+            st.markdown(f"""
+            <div class="navbar-stat-item">
+                <div class="navbar-stat-label">今日</div>
+                <div class="navbar-stat-value">¥{today_amount:.0f}</div>
             </div>
             """, unsafe_allow_html=True)
         
-        # 类别预算设置
-        st.markdown("### 📂 类别预算设置")
+        with stat_col2:
+            st.markdown(f"""
+            <div class="navbar-stat-item">
+                <div class="navbar-stat-label">本月</div>
+                <div class="navbar-stat-value">¥{this_month_amount:.0f}</div>
+            </div>
+            """, unsafe_allow_html=True)
         
-        # 创建两列布局
-        col_cat1, col_cat2 = st.columns(2)
+        with stat_col3:
+            st.markdown(f"""
+            <div class="navbar-stat-item">
+                <div class="navbar-stat-label">预算</div>
+                <div class="navbar-stat-value">¥{total_budget:.0f}</div>
+            </div>
+            """, unsafe_allow_html=True)
         
-        new_category_budgets = {}
+        with stat_col4:
+            remaining_color = "rgba(255,255,255,1)" if remaining > 0 else "#FFB7B2"
+            st.markdown(f"""
+            <div class="navbar-stat-item">
+                <div class="navbar-stat-label">剩余</div>
+                <div class="navbar-stat-value" style="color: {remaining_color};">¥{remaining:.0f}</div>
+            </div>
+            """, unsafe_allow_html=True)
+    
+    with col_actions:
+        # 快速操作按钮
+        col_btn1, col_btn2 = st.columns(2)
         
-        for i, category in enumerate(DEFAULT_CATEGORIES):
-            col = col_cat1 if i % 2 == 0 else col_cat2
-            with col:
-                default_value = current_category_budgets.get(category, DEFAULT_CATEGORY_BUDGETS.get(category, 0.0))
-                new_category_budgets[category] = st.number_input(
-                    f"{category} 预算 (元)",
-                    min_value=0.0,
-                    value=float(default_value),
-                    step=50.0,
-                    format="%.2f",
-                    key=f"cat_budget_{category}"
-                )
+        with col_btn1:
+            # 快速记账按钮 - 使用原生按钮
+            if st.button("➕ 记账", key="quick_add_btn", type="secondary", use_container_width=True):
+                st.session_state.show_quick_add = not st.session_state.get('show_quick_add', False)
+                st.rerun()
         
-        # 保存按钮
-        col_save1, col_save2, col_save3 = st.columns([1, 1, 1])
-        with col_save2:
-            if st.button("💾 保存预算设置", type="primary", use_container_width=True):
-                # 保存总预算
-                save_budget(new_total_budget)
-                # 保存类别预算
-                save_category_budgets(new_category_budgets)
-                st.success("✅ 预算设置已保存！")
+        with col_btn2:
+            # 预算设置按钮
+            if st.button("⚙️ 设置", key="budget_settings_btn", type="secondary", use_container_width=True):
+                st.session_state.show_budget_settings = not st.session_state.get('show_budget_settings', False)
                 st.rerun()
     
-    # 统计概览
-    df = load_data()
-    if not df.empty:
-        col_stat1, col_stat2, col_stat3, col_stat4 = st.columns(4)
-        
-        total = df['金额'].sum()
-        count = len(df)
-        today = date.today()
-        this_month_start = date(today.year, today.month, 1)
-        this_month_df = df[df['日期'] >= this_month_start]
-        this_month_amount = this_month_df['金额'].sum() if not this_month_df.empty else 0
-        today_df = df[df['日期'] == today]
-        today_amount = today_df['金额'].sum() if not today_df.empty else 0
-        
-        with col_stat1:
-            st.metric(
-                label="📅 今日消费",
-                value=f"¥{today_amount:.2f}",
-                delta=f"{len(today_df)} 笔"
-            )
-        
-        with col_stat2:
-            st.metric(
-                label="📆 本月消费",
-                value=f"¥{this_month_amount:.2f}",
-                delta=f"{len(this_month_df)} 笔"
-            )
-        
-        with col_stat3:
-            st.metric(
-                label="💰 累计消费",
-                value=f"¥{total:.2f}",
-                delta=f"{count} 笔"
-            )
-        
-        with col_stat4:
-            budget_data = load_full_budget()
-            total_budget = budget_data.get('monthly_budget', DEFAULT_MONTHLY_BUDGET)
-            remaining = max(total_budget - this_month_amount, 0)
-            st.metric(
-                label="💳 本月剩余",
-                value=f"¥{remaining:.2f}",
-                delta=f"预算: ¥{total_budget:.0f}"
-            )
+    st.markdown('</div>', unsafe_allow_html=True)
+    
+    # 快速记账表单
+    show_compact_add_form()
+    
+    # 预算设置区域（使用expander）
+    if st.session_state.get('show_budget_settings', False):
+        with st.expander("⚙️ 预算设置", expanded=True):
+            col_total, col_info = st.columns([1, 1])
+            
+            with col_total:
+                new_total_budget = st.number_input(
+                    "月度总预算 (元)",
+                    min_value=0.0,
+                    value=float(total_budget),
+                    step=100.0,
+                    format="%.2f",
+                    key="total_budget_input_nav"
+                )
+            
+            with col_info:
+                st.markdown("""
+                <div style="
+                    background: rgba(102, 126, 234, 0.1);
+                    padding: 0.75rem;
+                    border-radius: 12px;
+                    border-left: 4px solid #667eea;
+                    font-size: 0.85rem;
+                ">
+                    <strong>💡 提示</strong><br>
+                    设置类别预算可精细监控消费。<br>
+                    超过90%警告，超过100%超支提醒。
+                </div>
+                """, unsafe_allow_html=True)
+            
+            # 类别预算设置（紧凑的四列布局）
+            st.markdown("**📂 类别预算**")
+            
+            col_cat1, col_cat2, col_cat3, col_cat4 = st.columns(4)
+            current_category_budgets = budget_data.get('category_budgets', DEFAULT_CATEGORY_BUDGETS.copy())
+            new_category_budgets = {}
+            
+            for i, category in enumerate(DEFAULT_CATEGORIES):
+                col_index = i % 4
+                if col_index == 0:
+                    col = col_cat1
+                elif col_index == 1:
+                    col = col_cat2
+                elif col_index == 2:
+                    col = col_cat3
+                else:
+                    col = col_cat4
+                
+                with col:
+                    default_value = current_category_budgets.get(category, DEFAULT_CATEGORY_BUDGETS.get(category, 0.0))
+                    new_category_budgets[category] = st.number_input(
+                        category,
+                        min_value=0.0,
+                        value=float(default_value),
+                        step=50.0,
+                        format="%.0f",
+                        key=f"cat_budget_nav_{category}",
+                        label_visibility="collapsed"
+                    )
+                    st.caption(f"{category}")
+            
+            # 保存按钮
+            col_save1, col_save2, col_save3 = st.columns([1, 1, 1])
+            with col_save2:
+                if st.button("💾 保存预算", type="primary", key="save_budget_nav", use_container_width=True):
+                    save_budget(new_total_budget)
+                    save_category_budgets(new_category_budgets)
+                    st.success("✅ 预算已保存！")
+                    st.session_state.show_budget_settings = False
+                    st.rerun()
     
     st.markdown("---")
     
