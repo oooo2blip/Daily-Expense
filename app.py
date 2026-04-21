@@ -719,109 +719,190 @@ def apply_custom_styles():
         box-shadow: 0 4px 15px rgba(102, 126, 234, 0.3);
     }
     
-    /* 固定顶部导航栏样式 */
+    /* 固定顶部导航栏样式 - 使用 position: fixed 真正固定 */
     .fixed-top-container {
-        position: sticky;
-        top: 0;
-        z-index: 1000;
-        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-        padding: 1rem 1.5rem;
-        margin-bottom: 1.5rem;
-        border-radius: 0 0 24px 24px;
-        box-shadow: 0 6px 24px rgba(102, 126, 234, 0.35);
+        position: fixed !important;
+        top: 0 !important;
+        left: 0 !important;
+        right: 0 !important;
+        z-index: 999999 !important;
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%) !important;
+        padding: 0.75rem 2rem !important;
+        margin: 0 !important;
+        border-radius: 0 0 20px 20px !important;
+        box-shadow: 0 6px 24px rgba(102, 126, 234, 0.4) !important;
+    }
+    
+    /* 页面内容区域 - 为固定导航栏留出空间 */
+    .main-content-area {
+        margin-top: 180px !important;
     }
     
     .navbar-title {
-        color: white;
-        font-size: 1.3rem;
-        font-weight: 700;
-        margin: 0;
-        white-space: nowrap;
+        color: white !important;
+        font-size: 1.25rem !important;
+        font-weight: 700 !important;
+        margin: 0 !important;
+        white-space: nowrap !important;
     }
     
     .navbar-stats {
-        display: flex;
-        gap: 0.5rem;
-        align-items: center;
+        display: flex !important;
+        gap: 0.5rem !important;
+        align-items: center !important;
+        justify-content: center !important;
     }
     
     .navbar-stat-item {
-        background: rgba(255, 255, 255, 0.12);
-        padding: 0.4rem 0.8rem;
-        border-radius: 10px;
-        text-align: center;
-        min-width: 70px;
+        background: rgba(255, 255, 255, 0.15) !important;
+        padding: 0.35rem 0.75rem !important;
+        border-radius: 10px !important;
+        text-align: center !important;
+        min-width: 65px !important;
     }
     
     .navbar-stat-label {
-        color: rgba(255, 255, 255, 0.7);
-        font-size: 0.65rem;
-        margin-bottom: 0.15rem;
+        color: rgba(255, 255, 255, 0.75) !important;
+        font-size: 0.6rem !important;
+        margin-bottom: 0.1rem !important;
     }
     
     .navbar-stat-value {
-        color: white;
-        font-size: 0.95rem;
-        font-weight: 700;
+        color: white !important;
+        font-size: 0.85rem !important;
+        font-weight: 700 !important;
     }
     
     /* 导航栏内的表单样式 */
     .navbar-form-row {
-        background: rgba(255, 255, 255, 0.08);
-        border-radius: 14px;
-        padding: 0.75rem;
-        margin-top: 0.75rem;
+        background: rgba(255, 255, 255, 0.1) !important;
+        border-radius: 12px !important;
+        padding: 0.6rem 0.75rem !important;
+        margin-top: 0.6rem !important;
     }
     
-    /* 导航栏中的输入框样式 */
+    /* 导航栏中的输入框样式 - 白色背景，深色文字 */
     .navbar-form-row .stTextInput > div > div > input,
     .navbar-form-row .stNumberInput > div > div > input,
     .navbar-form-row .stSelectbox > div > div > select,
     .navbar-form-row .stDateInput > div > div > input {
-        background: rgba(255, 255, 255, 0.95) !important;
-        border-radius: 10px !important;
-        padding: 0.5rem 0.75rem !important;
-        font-size: 0.85rem !important;
-        border: 1px solid rgba(0, 0, 0, 0.08) !important;
+        background: #FFFFFF !important;
+        border-radius: 8px !important;
+        padding: 0.45rem 0.7rem !important;
+        font-size: 0.82rem !important;
+        border: 1px solid #E2E8F0 !important;
+        color: #1A202C !important;
+        height: 38px !important;
+    }
+    
+    /* 确保输入框内的文字颜色是深色 */
+    .navbar-form-row .stTextInput > div > div > input::placeholder,
+    .navbar-form-row .stNumberInput > div > div > input::placeholder {
+        color: #A0AEC0 !important;
     }
     
     .navbar-form-row .stTextInput > div > div > input:focus,
     .navbar-form-row .stNumberInput > div > div > input:focus,
     .navbar-form-row .stSelectbox > div > div > select:focus,
     .navbar-form-row .stDateInput > div > div > input:focus {
-        border-color: rgba(102, 126, 234, 0.5) !important;
-        box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1) !important;
+        border-color: #667eea !important;
+        box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.15) !important;
+        outline: none !important;
+    }
+    
+    /* 下拉选择框样式 */
+    .navbar-form-row .stSelectbox > div > div > select {
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3E%3Cpath stroke='%236B7280' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3E%3C/svg%3E") !important;
+        background-position: right 0.5rem center !important;
+        background-repeat: no-repeat !important;
+        background-size: 1.5em 1.5em !important;
+        padding-right: 2.5rem !important;
+        -webkit-appearance: none !important;
+        -moz-appearance: none !important;
+        appearance: none !important;
     }
     
     /* 导航栏中的按钮样式 */
     .navbar-save-btn {
-        background: linear-gradient(135deg, #10b981 0%, #059669 100%) !important;
+        background: linear-gradient(135deg, #10B981 0%, #059669 100%) !important;
         color: white !important;
-        border-radius: 10px !important;
-        padding: 0.5rem 1.5rem !important;
+        border-radius: 8px !important;
+        padding: 0.5rem 1.25rem !important;
         font-weight: 600 !important;
+        font-size: 0.85rem !important;
         border: none !important;
-        transition: all 0.3s ease !important;
-        box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3) !important;
+        transition: all 0.25s ease !important;
+        box-shadow: 0 3px 10px rgba(16, 185, 129, 0.35) !important;
+        height: 38px !important;
+        white-space: nowrap !important;
     }
     
     .navbar-save-btn:hover {
         transform: translateY(-1px) !important;
-        box-shadow: 0 6px 16px rgba(16, 185, 129, 0.4) !important;
+        box-shadow: 0 5px 14px rgba(16, 185, 129, 0.45) !important;
+        background: linear-gradient(135deg, #059669 0%, #047857 100%) !important;
     }
     
     .navbar-toggle-btn {
-        background: rgba(255, 255, 255, 0.15) !important;
+        background: rgba(255, 255, 255, 0.18) !important;
         color: white !important;
-        border-radius: 10px !important;
-        padding: 0.4rem 1rem !important;
+        border-radius: 8px !important;
+        padding: 0.45rem 0.9rem !important;
         font-weight: 500 !important;
-        border: 1px solid rgba(255, 255, 255, 0.2) !important;
-        transition: all 0.3s ease !important;
+        font-size: 0.8rem !important;
+        border: 1px solid rgba(255, 255, 255, 0.25) !important;
+        transition: all 0.25s ease !important;
+        height: 38px !important;
+        white-space: nowrap !important;
     }
     
     .navbar-toggle-btn:hover {
-        background: rgba(255, 255, 255, 0.25) !important;
+        background: rgba(255, 255, 255, 0.28) !important;
+        transform: translateY(-1px) !important;
+    }
+    
+    /* 隐藏Streamlit默认的一些样式 */
+    .navbar-form-row .stTextInput label,
+    .navbar-form-row .stNumberInput label,
+    .navbar-form-row .stSelectbox label,
+    .navbar-form-row .stDateInput label {
+        display: none !important;
+    }
+    
+    /* 调整输入框容器 */
+    .navbar-form-row .stTextInput > div,
+    .navbar-form-row .stNumberInput > div,
+    .navbar-form-row .stSelectbox > div,
+    .navbar-form-row .stDateInput > div {
+        margin: 0 !important;
+        padding: 0 !important;
+    }
+    
+    /* 移除输入框的上边框和圆角问题 */
+    .navbar-form-row .stTextInput > div > div,
+    .navbar-form-row .stNumberInput > div > div,
+    .navbar-form-row .stSelectbox > div > div,
+    .navbar-form-row .stDateInput > div > div {
+        border: none !important;
+        background: transparent !important;
+        padding: 0 !important;
+    }
+    
+    /* 数字输入框的增减按钮 */
+    .navbar-form-row .stNumberInput button {
+        background: #F7FAFC !important;
+        border: 1px solid #E2E8F0 !important;
+        color: #4A5568 !important;
+        border-radius: 6px !important;
+        width: 28px !important;
+        height: 28px !important;
+        padding: 0 !important;
+        margin: 0 2px !important;
+    }
+    
+    .navbar-form-row .stNumberInput button:hover {
+        background: #EDF2F7 !important;
+        border-color: #CBD5E0 !important;
     }
     
     /* 紧凑表单样式 */
@@ -2327,6 +2408,11 @@ def main():
     
     st.markdown('</div>', unsafe_allow_html=True)
     st.markdown('</div>', unsafe_allow_html=True)
+    
+    # 为固定导航栏添加占位符（确保内容不被遮挡）
+    st.markdown("""
+    <div style="height: 180px;"></div>
+    """, unsafe_allow_html=True)
     
     # 处理表单提交
     if save_clicked:
