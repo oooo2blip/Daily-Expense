@@ -8,6 +8,7 @@ import json
 
 # ==================== 配置与常量 ====================
 DATA_FILE = 'expenses.json'
+BUDGET_FILE = 'budget.json'
 
 # 默认消费类别
 DEFAULT_CATEGORIES = [
@@ -17,6 +18,9 @@ DEFAULT_CATEGORIES = [
 
 # 默认支付方式
 DEFAULT_PAYMENT_METHODS = ['微信支付', '支付宝', '现金', '银行卡', '信用卡', '其他']
+
+# 默认预算
+DEFAULT_MONTHLY_BUDGET = 3000.0
 
 # Pastel 色系（柔和色调）
 PASTEL_COLORS = {
@@ -32,6 +36,13 @@ PASTEL_COLORS = {
 
 # 图表颜色序列
 CHART_COLORS = list(PASTEL_COLORS.values())
+
+# 进度条颜色
+PROGRESS_COLORS = {
+    'safe': '#667eea',      # 安全 - 紫色
+    'warning': '#FFB7B2',   # 警告 - 浅橙红
+    'danger': '#FF6B6B'     # 危险 - 红色
+}
 
 # ==================== 数据管理 ====================
 def load_data():
@@ -98,6 +109,28 @@ def delete_expense(expense_id):
     df = load_data()
     df = df[df['id'] != expense_id]
     save_data(df)
+
+def load_budget():
+    """加载月度预算设置"""
+    if not os.path.exists(BUDGET_FILE):
+        return DEFAULT_MONTHLY_BUDGET
+    
+    try:
+        with open(BUDGET_FILE, 'r', encoding='utf-8') as f:
+            budget_data = json.load(f)
+            return budget_data.get('monthly_budget', DEFAULT_MONTHLY_BUDGET)
+    except:
+        return DEFAULT_MONTHLY_BUDGET
+
+def save_budget(monthly_budget):
+    """保存月度预算设置"""
+    budget_data = {
+        'monthly_budget': monthly_budget,
+        'last_updated': date.today().isoformat()
+    }
+    
+    with open(BUDGET_FILE, 'w', encoding='utf-8') as f:
+        json.dump(budget_data, f, ensure_ascii=False, indent=2)
 
 # ==================== 自定义样式 ====================
 def apply_custom_styles():
@@ -281,10 +314,190 @@ def apply_custom_styles():
     #MainMenu {visibility: hidden;}
     footer {visibility: hidden;}
     
+    /* 预算进度条样式 */
+    .budget-progress-container {
+        background: rgba(255, 255, 255, 0.85);
+        backdrop-filter: blur(15px);
+        -webkit-backdrop-filter: blur(15px);
+        border-radius: 20px;
+        border: 1px solid rgba(255, 255, 255, 0.5);
+        box-shadow: 0 8px 32px rgba(0, 0, 0, 0.06);
+        padding: 1.5rem;
+        margin-bottom: 1rem;
+    }
+    
+    .progress-bar-wrapper {
+        background: rgba(0, 0, 0, 0.05);
+        border-radius: 15px;
+        height: 24px;
+        overflow: hidden;
+        position: relative;
+    }
+    
+    .progress-bar {
+        height: 100%;
+        border-radius: 15px;
+        transition: width 0.5s ease, background 0.3s ease;
+        position: relative;
+    }
+    
+    .progress-bar::after {
+        content: '';
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        background: linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.3) 50%, transparent 100%);
+        animation: shimmer 2s infinite;
+    }
+    
+    @keyframes shimmer {
+        0% { transform: translateX(-100%); }
+        100% { transform: translateX(100%); }
+    }
+    
+    .progress-text {
+        font-weight: 600;
+        margin-top: 0.75rem;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+    }
+    
+    .progress-percentage {
+        font-size: 1.2rem;
+        font-weight: 700;
+    }
+    
+    .overbudget-warning {
+        background: rgba(255, 107, 107, 0.15);
+        border: 2px solid #FF6B6B;
+        border-radius: 15px;
+        padding: 1rem;
+        margin-top: 1rem;
+        text-align: center;
+        animation: pulse 2s infinite;
+    }
+    
+    @keyframes pulse {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.7; }
+    }
+    
+    /* 日历视图样式 */
+    .calendar-container {
+        background: rgba(255, 255, 255, 0.85);
+        backdrop-filter: blur(15px);
+        -webkit-backdrop-filter: blur(15px);
+        border-radius: 20px;
+        border: 1px solid rgba(255, 255, 255, 0.5);
+        box-shadow: 0 8px 32px rgba(0, 0, 0, 0.06);
+        padding: 1.5rem;
+        margin-bottom: 1rem;
+    }
+    
+    .calendar-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 1.5rem;
+    }
+    
+    .calendar-title {
+        font-size: 1.5rem;
+        font-weight: 700;
+        color: #2d3748;
+    }
+    
+    .calendar-nav-btn {
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        color: white;
+        border: none;
+        border-radius: 12px;
+        padding: 0.5rem 1rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.3s ease;
+    }
+    
+    .calendar-nav-btn:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 4px 15px rgba(102, 126, 234, 0.3);
+    }
+    
     </style>
     """, unsafe_allow_html=True)
 
 # ==================== 功能模块 ====================
+def show_budget_progress(df):
+    """显示预算进度条"""
+    # 加载预算设置
+    monthly_budget = load_budget()
+    
+    # 获取本月数据
+    today = date.today()
+    this_month_start = date(today.year, today.month, 1)
+    this_month_df = df[df['日期'] >= this_month_start]
+    this_month_amount = this_month_df['金额'].sum() if not this_month_df.empty else 0
+    
+    # 计算百分比
+    percentage = (this_month_amount / monthly_budget) * 100 if monthly_budget > 0 else 0
+    
+    # 确定颜色
+    if percentage <= 70:
+        color = PROGRESS_COLORS['safe']
+        color_label = 'safe'
+    elif percentage <= 90:
+        color = PROGRESS_COLORS['warning']
+        color_label = 'warning'
+    else:
+        color = PROGRESS_COLORS['danger']
+        color_label = 'danger'
+    
+    # 限制显示的百分比最大为100%（超支时进度条填满）
+    display_percentage = min(percentage, 100)
+    
+    # 显示进度条容器
+    st.markdown(f"""
+    <div class="budget-progress-container">
+        <h3 style="margin: 0 0 1rem 0; color: #2d3748;">📊 本月预算进度</h3>
+        <div class="progress-bar-wrapper">
+            <div class="progress-bar" style="width: {display_percentage}%; background: {color};"></div>
+        </div>
+        <div class="progress-text">
+            <div>
+                <span style="color: #4a5568;">已用: </span>
+                <span style="color: {color}; font-weight: 700;">¥{this_month_amount:.2f}</span>
+            </div>
+            <div class="progress-percentage" style="color: {color};">
+                {percentage:.1f}%
+            </div>
+            <div>
+                <span style="color: #4a5568;">预算: </span>
+                <span style="color: #667eea; font-weight: 700;">¥{monthly_budget:.2f}</span>
+            </div>
+        </div>
+    """, unsafe_allow_html=True)
+    
+    # 超支警告
+    if percentage > 100:
+        overage = this_month_amount - monthly_budget
+        st.markdown(f"""
+        <div class="overbudget-warning">
+            <div style="font-size: 1.1rem; font-weight: 700; color: #FF6B6B;">
+                ⚠️ 预算超支！
+            </div>
+            <div style="margin-top: 0.5rem; color: #FF6B6B;">
+                超支金额: ¥{overage:.2f}
+            </div>
+        </div>
+        """, unsafe_allow_html=True)
+    
+    st.markdown("</div>", unsafe_allow_html=True)
+    
+    return monthly_budget
+
 def show_add_expense_form():
     """显示添加记录的表单（底部弹窗样式）"""
     
@@ -324,6 +537,9 @@ def show_overview(df):
     if df.empty:
         st.info("📊 暂无消费数据，快来记录第一笔支出吧！")
         return
+    
+    # 显示预算进度条
+    show_budget_progress(df)
     
     # 计算统计数据
     total_amount = df['金额'].sum()
@@ -616,6 +832,365 @@ def show_structure_analysis(df):
             }
         )
 
+def show_calendar_view(df):
+    """显示日历视图"""
+    if df.empty:
+        st.info("📊 暂无消费数据，无法显示日历视图")
+        return
+    
+    # 初始化会话状态中的当前日期
+    if 'calendar_current_date' not in st.session_state:
+        st.session_state.calendar_current_date = date.today()
+    
+    current_date = st.session_state.calendar_current_date
+    current_year = current_date.year
+    current_month = current_date.month
+    
+    # 月份导航
+    st.markdown(f"""
+    <div class="calendar-container">
+        <div class="calendar-header">
+            <button class="calendar-nav-btn" onclick="window.location.reload()">&larr; 上月</button>
+            <div class="calendar-title">{current_year}年{current_month}月</div>
+            <button class="calendar-nav-btn" onclick="window.location.reload()">下月 &rarr;</button>
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
+    
+    # 使用Streamlit的按钮进行月份导航
+    col1, col2, col3 = st.columns([1, 2, 1])
+    
+    with col1:
+        if st.button("◀ 上月", use_container_width=True):
+            # 计算上月
+            if current_month == 1:
+                st.session_state.calendar_current_date = date(current_year - 1, 12, 1)
+            else:
+                st.session_state.calendar_current_date = date(current_year, current_month - 1, 1)
+            st.rerun()
+    
+    with col2:
+        st.markdown(f"<h3 style='text-align: center; color: #2d3748;'>{current_year}年{current_month}月</h3>", unsafe_allow_html=True)
+    
+    with col3:
+        if st.button("下月 ▶", use_container_width=True):
+            # 计算下月
+            if current_month == 12:
+                st.session_state.calendar_current_date = date(current_year + 1, 1, 1)
+            else:
+                st.session_state.calendar_current_date = date(current_year, current_month + 1, 1)
+            st.rerun()
+    
+    # 按日期聚合数据
+    df_analysis = df.copy()
+    df_analysis['日期'] = pd.to_datetime(df_analysis['日期'])
+    
+    # 筛选当前月份的数据
+    month_start = date(current_year, current_month, 1)
+    if current_month == 12:
+        month_end = date(current_year + 1, 1, 1)
+    else:
+        month_end = date(current_year, current_month + 1, 1)
+    
+    # 按日期聚合
+    daily_stats = df_analysis.groupby('日期').agg({
+        '金额': 'sum',
+        'id': 'count'
+    }).reset_index()
+    
+    daily_stats.columns = ['日期', '消费金额', '消费笔数']
+    daily_stats['日期'] = daily_stats['日期'].dt.date
+    
+    # 创建日历数据
+    # 获取当月第一天是星期几（0=周一，6=周日）
+    first_day = date(current_year, current_month, 1)
+    first_day_weekday = first_day.weekday()  # 0=周一
+    
+    # 获取当月天数
+    if current_month == 12:
+        next_month = date(current_year + 1, 1, 1)
+    else:
+        next_month = date(current_year, current_month + 1, 1)
+    days_in_month = (next_month - first_day).days
+    
+    # 准备日历数据
+    calendar_data = []
+    week = []
+    
+    # 填充月初的空白
+    for i in range(first_day_weekday):
+        week.append(None)
+    
+    # 填充日期
+    for day in range(1, days_in_month + 1):
+        current_date_obj = date(current_year, current_month, day)
+        
+        # 查找该日期的消费数据
+        day_data = daily_stats[daily_stats['日期'] == current_date_obj]
+        
+        if not day_data.empty:
+            amount = day_data.iloc[0]['消费金额']
+            count = day_data.iloc[0]['消费笔数']
+            week.append({
+                'date': current_date_obj,
+                'amount': amount,
+                'count': count,
+                'day': day
+            })
+        else:
+            week.append({
+                'date': current_date_obj,
+                'amount': 0,
+                'count': 0,
+                'day': day
+            })
+        
+        # 每周日结束后换行
+        if len(week) == 7:
+            calendar_data.append(week)
+            week = []
+    
+    # 填充最后一周
+    if week:
+        while len(week) < 7:
+            week.append(None)
+        calendar_data.append(week)
+    
+    # 计算颜色范围
+    all_amounts = [d['amount'] for week in calendar_data for d in week if d is not None and d['amount'] > 0]
+    
+    if all_amounts:
+        max_amount = max(all_amounts)
+        min_amount = min(all_amounts)
+    else:
+        max_amount = 1
+        min_amount = 0
+    
+    # 显示星期标题
+    st.markdown("<div style='margin-top: 1rem;'></div>", unsafe_allow_html=True)
+    
+    # 创建星期标题
+    week_days = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
+    header_cols = st.columns(7)
+    
+    for i, day_name in enumerate(week_days):
+        with header_cols[i]:
+            st.markdown(f"""
+            <div style="
+                text-align: center;
+                font-weight: 600;
+                color: #718096;
+                padding: 0.5rem;
+                background: rgba(255, 255, 255, 0.5);
+                border-radius: 12px;
+                margin-bottom: 0.5rem;
+            ">
+                {day_name}
+            </div>
+            """, unsafe_allow_html=True)
+    
+    # 显示日历
+    for week_data in calendar_data:
+        day_cols = st.columns(7)
+        
+        for i, day_info in enumerate(week_data):
+            with day_cols[i]:
+                if day_info is None:
+                    # 空白日期
+                    st.markdown("""
+                    <div style="
+                        height: 80px;
+                        background: rgba(255, 255, 255, 0.3);
+                        border-radius: 12px;
+                        margin-bottom: 0.5rem;
+                    "></div>
+                    """, unsafe_allow_html=True)
+                else:
+                    # 有数据的日期
+                    amount = day_info['amount']
+                    count = day_info['count']
+                    day = day_info['day']
+                    
+                    # 计算颜色强度
+                    if amount > 0 and max_amount > 0:
+                        # 归一化到0-1范围
+                        intensity = (amount - min_amount) / (max_amount - min_amount) if max_amount > min_amount else 0.5
+                        
+                        # 使用紫色渐变
+                        # 从淡紫色 (#f0f4ff) 到深紫色 (#667eea)
+                        r = int(240 - (240 - 102) * intensity)
+                        g = int(244 - (244 - 126) * intensity)
+                        b = int(255 - (255 - 234) * intensity)
+                        
+                        bg_color = f"rgba({r}, {g}, {b}, 0.8)"
+                        text_color = "white" if intensity > 0.5 else "#2d3748"
+                    else:
+                        # 无消费数据
+                        bg_color = "rgba(255, 255, 255, 0.6)"
+                        text_color = "#718096"
+                    
+                    # 悬停文本
+                    if amount > 0:
+                        hover_text = f"消费: ¥{amount:.2f}<br>笔数: {count}笔"
+                    else:
+                        hover_text = "无消费记录"
+                    
+                    # 显示日期卡片
+                    st.markdown(f"""
+                    <div style="
+                        height: 80px;
+                        background: {bg_color};
+                        border-radius: 12px;
+                        padding: 0.5rem;
+                        margin-bottom: 0.5rem;
+                        cursor: pointer;
+                        transition: all 0.3s ease;
+                        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+                        border: 1px solid rgba(255, 255, 255, 0.5);
+                    "
+                    title="{hover_text}"
+                    onmouseover="this.style.transform='translateY(-2px)'; this.style.boxShadow='0 4px 15px rgba(0,0,0,0.1)';"
+                    onmouseout="this.style.transform='translateY(0)'; this.style.boxShadow='0 2px 8px rgba(0,0,0,0.05)';">
+                        <div style="
+                            font-weight: 600;
+                            font-size: 0.9rem;
+                            color: {text_color};
+                            margin-bottom: 0.25rem;
+                        ">
+                            {day}
+                        </div>
+                        {f'<div style="font-size: 0.75rem; color: {text_color}; font-weight: 500;">¥{amount:.0f}</div>' if amount > 0 else ''}
+                        {f'<div style="font-size: 0.65rem; color: {text_color}; opacity: 0.8;">{count}笔</div>' if amount > 0 else ''}
+                    </div>
+                    """, unsafe_allow_html=True)
+    
+    # 显示颜色图例
+    st.markdown("<div style='margin-top: 1rem;'></div>", unsafe_allow_html=True)
+    
+    with st.expander("📊 颜色图例说明", expanded=True):
+        col_legend1, col_legend2, col_legend3, col_legend4 = st.columns(4)
+        
+        with col_legend1:
+            st.markdown("""
+            <div style="
+                background: rgba(240, 244, 255, 0.8);
+                padding: 0.75rem;
+                border-radius: 12px;
+                text-align: center;
+            ">
+                <div style="font-weight: 600; color: #718096;">无消费</div>
+                <div style="font-size: 0.75rem; color: #a0aec0;">¥0</div>
+            </div>
+            """, unsafe_allow_html=True)
+        
+        with col_legend2:
+            st.markdown("""
+            <div style="
+                background: rgba(194, 207, 234, 0.8);
+                padding: 0.75rem;
+                border-radius: 12px;
+                text-align: center;
+            ">
+                <div style="font-weight: 600; color: #4a5568;">低消费</div>
+                <div style="font-size: 0.75rem; color: #718096;">较低金额</div>
+            </div>
+            """, unsafe_allow_html=True)
+        
+        with col_legend3:
+            st.markdown("""
+            <div style="
+                background: rgba(148, 170, 214, 0.8);
+                padding: 0.75rem;
+                border-radius: 12px;
+                text-align: center;
+            ">
+                <div style="font-weight: 600; color: #2d3748;">中消费</div>
+                <div style="font-size: 0.75rem; color: #4a5568;">中等金额</div>
+            </div>
+            """, unsafe_allow_html=True)
+        
+        with col_legend4:
+            st.markdown("""
+            <div style="
+                background: rgba(102, 126, 234, 0.8);
+                padding: 0.75rem;
+                border-radius: 12px;
+                text-align: center;
+            ">
+                <div style="font-weight: 600; color: white;">高消费</div>
+                <div style="font-size: 0.75rem; color: rgba(255,255,255,0.8);">最高金额</div>
+            </div>
+            """, unsafe_allow_html=True)
+    
+    # 显示当月统计
+    st.markdown("<div style='margin-top: 1rem;'></div>", unsafe_allow_html=True)
+    
+    # 计算当月统计
+    month_df = df_analysis[
+        (df_analysis['日期'].dt.date >= month_start) &
+        (df_analysis['日期'].dt.date < month_end)
+    ]
+    
+    if not month_df.empty:
+        st.subheader("📊 当月消费统计")
+        
+        col1, col2, col3 = st.columns(3)
+        
+        with col1:
+            total_month = month_df['金额'].sum()
+            st.metric(
+                label="当月总消费",
+                value=f"¥{total_month:.2f}",
+                delta=f"{len(month_df)} 笔"
+            )
+        
+        with col2:
+            # 有消费的天数
+            days_with_spending = month_df['日期'].dt.date.nunique()
+            st.metric(
+                label="消费天数",
+                value=f"{days_with_spending} 天"
+            )
+        
+        with col3:
+            # 日均消费
+            avg_per_day = total_month / days_with_spending if days_with_spending > 0 else 0
+            st.metric(
+                label="日均消费",
+                value=f"¥{avg_per_day:.2f}"
+            )
+        
+        # 每日消费趋势图
+        st.markdown("<div style='margin-top: 1rem;'></div>", unsafe_allow_html=True)
+        
+        daily_trend = month_df.groupby(month_df['日期'].dt.date)['金额'].sum().reset_index()
+        daily_trend.columns = ['日期', '消费金额']
+        
+        if len(daily_trend) > 0:
+            fig = px.bar(
+                daily_trend,
+                x='日期',
+                y='消费金额',
+                color_discrete_sequence=['#667eea'],
+                title='当月每日消费趋势'
+            )
+            fig.update_layout(
+                plot_bgcolor='rgba(255,255,255,0.8)',
+                paper_bgcolor='rgba(0,0,0,0)',
+                title_x=0.5,
+                title_font_size=18,
+                xaxis_title="日期",
+                yaxis_title="消费金额 (元)",
+                showlegend=False
+            )
+            fig.update_traces(
+                textposition='outside',
+                texttemplate='¥%{y:.0f}',
+                marker_line_color='white',
+                marker_line_width=1.5
+            )
+            st.plotly_chart(fig, use_container_width=True)
+
 def show_detail_management(df):
     """显示明细管理"""
     if df.empty:
@@ -797,6 +1372,23 @@ def main():
         st.title("💰 每日消费记录")
         st.markdown("---")
         
+        # 预算设置
+        st.markdown("### 📊 预算设置")
+        current_budget = load_budget()
+        new_budget = st.number_input(
+            "月度预算 (元)",
+            min_value=0.0,
+            value=float(current_budget),
+            step=100.0,
+            format="%.2f"
+        )
+        
+        if new_budget != current_budget:
+            save_budget(new_budget)
+            st.success(f"预算已更新为: ¥{new_budget:.2f}")
+        
+        st.markdown("---")
+        
         # 显示一些统计信息
         df = load_data()
         
@@ -814,6 +1406,7 @@ def main():
         st.markdown("- 📉 趋势分析")
         st.markdown("- 📊 结构分析")
         st.markdown("- 📋 明细管理")
+        st.markdown("- 📅 日历视图")
         
         st.markdown("---")
         st.markdown("© 2026 每日消费记录")
@@ -828,11 +1421,12 @@ def main():
     st.markdown("---")
     
     # 创建分段控制器（Tabs）
-    tab_overview, tab_trend, tab_structure, tab_detail = st.tabs([
+    tab_overview, tab_trend, tab_structure, tab_calendar, tab_detail = st.tabs([
         "📈 消费概览",
         "📉 趋势分析",
         "📊 结构分析",
-        "📋 明细管理"
+        "� 日历视图",
+        "�📋 明细管理"
     ])
     
     # 加载数据
@@ -849,6 +1443,10 @@ def main():
     with tab_structure:
         st.header("📊 结构分析")
         show_structure_analysis(df)
+    
+    with tab_calendar:
+        st.header("📅 日历视图")
+        show_calendar_view(df)
     
     with tab_detail:
         st.header("📋 明细管理")
