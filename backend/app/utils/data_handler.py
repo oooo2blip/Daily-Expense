@@ -2,8 +2,7 @@ import uuid
 from datetime import date, datetime
 from typing import List, Dict, Any, Optional, Tuple
 
-import pandas as pd
-from sqlalchemy import func, and_
+from sqlalchemy import func, extract
 from sqlalchemy.orm import Session
 
 from ..config import settings
@@ -106,11 +105,18 @@ class DataHandler:
                     ledger.name = ledger_data['name']
                     ledger.is_default = 1 if ledger_data.get('is_default') else 0
                 else:
+                    created_at = datetime.now()
+                    if 'created_at' in ledger_data:
+                        try:
+                            created_at = datetime.fromisoformat(ledger_data['created_at'])
+                        except ValueError:
+                            pass
+                    
                     ledger = LedgerModel(
                         id=ledger_data['id'],
                         name=ledger_data['name'],
                         is_default=1 if ledger_data.get('is_default') else 0,
-                        created_at=datetime.fromisoformat(ledger_data['created_at']) if 'created_at' in ledger_data else datetime.now()
+                        created_at=created_at
                     )
                     session.add(ledger)
 
@@ -173,71 +179,69 @@ class DataHandler:
         finally:
             session.close()
 
-    def load_data(self, ledger_id: str = None) -> pd.DataFrame:
+    def get_expenses(
+        self,
+        ledger_id: str = None,
+        category: str = None,
+        payment_method: str = None,
+        start_date: date = None,
+        end_date: date = None,
+        page: int = 1,
+        page_size: int = 50
+    ) -> Dict[str, Any]:
         if ledger_id is None:
             ledger_id = settings.DEFAULT_LEDGER_ID
 
         session = self._get_session()
         try:
-            expenses = session.query(ExpenseModel).filter(
+            query = session.query(ExpenseModel).filter(
                 ExpenseModel.ledger_id == ledger_id
-            ).order_by(ExpenseModel.id).all()
+            )
 
-            if not expenses:
-                return pd.DataFrame(columns=[
-                    'id', '日期', '类别', '金额', '币种', '支付方式',
-                    '地点', '评分', '感受', '备注'
-                ])
+            if category:
+                query = query.filter(ExpenseModel.category == category)
+            if payment_method:
+                query = query.filter(ExpenseModel.payment_method == payment_method)
+            if start_date:
+                query = query.filter(ExpenseModel.date >= start_date)
+            if end_date:
+                query = query.filter(ExpenseModel.date <= end_date)
 
-            data = []
-            for expense in expenses:
-                data.append({
-                    'id': expense.id,
-                    '日期': expense.date,
-                    '类别': expense.category,
-                    '金额': expense.amount,
-                    '币种': expense.currency,
-                    '支付方式': expense.payment_method,
-                    '地点': expense.location,
-                    '评分': expense.rating,
-                    '感受': expense.feeling,
-                    '备注': expense.note
-                })
+            total = query.count()
 
-            df = pd.DataFrame(data)
-            return df
+            query = query.order_by(ExpenseModel.date.desc(), ExpenseModel.id.desc())
+
+            offset = (page - 1) * page_size
+            expenses = query.offset(offset).limit(page_size).all()
+
+            total_pages = (total + page_size - 1) // page_size
+
+            items = [self._expense_to_dict(e) for e in expenses]
+
+            return {
+                "items": items,
+                "total": total,
+                "page": page,
+                "page_size": page_size,
+                "total_pages": total_pages
+            }
         finally:
             session.close()
 
-    def save_data(self, df: pd.DataFrame, ledger_id: str = None):
+    def get_expense_by_id(self, expense_id: int, ledger_id: str = None) -> Optional[Dict[str, Any]]:
         if ledger_id is None:
             ledger_id = settings.DEFAULT_LEDGER_ID
 
         session = self._get_session()
         try:
-            session.query(ExpenseModel).filter(
+            expense = session.query(ExpenseModel).filter(
+                ExpenseModel.id == expense_id,
                 ExpenseModel.ledger_id == ledger_id
-            ).delete()
+            ).first()
 
-            for _, row in df.iterrows():
-                expense = ExpenseModel(
-                    ledger_id=ledger_id,
-                    date=row['日期'] if pd.notna(row['日期']) else date.today(),
-                    category=row['类别'] if pd.notna(row['类别']) else '其他支出',
-                    amount=float(row['金额']) if pd.notna(row['金额']) else 0.0,
-                    currency=row.get('币种', settings.DEFAULT_CURRENCY) if pd.notna(row.get('币种')) else settings.DEFAULT_CURRENCY,
-                    payment_method=row.get('支付方式', '其他') if pd.notna(row.get('支付方式')) else '其他',
-                    location=row.get('地点', '') if pd.notna(row.get('地点')) else '',
-                    rating=int(row.get('评分', 3)) if pd.notna(row.get('评分')) else 3,
-                    feeling=row.get('感受', '') if pd.notna(row.get('感受')) else '',
-                    note=row.get('备注', '') if pd.notna(row.get('备注')) else ''
-                )
-                session.add(expense)
-
-            session.commit()
-        except Exception as e:
-            session.rollback()
-            raise e
+            if expense:
+                return self._expense_to_dict(expense)
+            return None
         finally:
             session.close()
 
@@ -571,8 +575,6 @@ class DataHandler:
 
         session = self._get_session()
         try:
-            from sqlalchemy import extract
-
             results = session.query(
                 extract('year', ExpenseModel.date).label('year'),
                 extract('month', ExpenseModel.date).label('month'),
