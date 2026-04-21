@@ -725,15 +725,15 @@ def apply_custom_styles():
         top: 0;
         z-index: 1000;
         background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-        padding: 0.75rem 1rem;
+        padding: 1rem 1.5rem;
         margin-bottom: 1.5rem;
-        border-radius: 0 0 20px 20px;
-        box-shadow: 0 4px 20px rgba(102, 126, 234, 0.3);
+        border-radius: 0 0 24px 24px;
+        box-shadow: 0 6px 24px rgba(102, 126, 234, 0.35);
     }
     
     .navbar-title {
         color: white;
-        font-size: 1.5rem;
+        font-size: 1.3rem;
         font-weight: 700;
         margin: 0;
         white-space: nowrap;
@@ -741,28 +741,87 @@ def apply_custom_styles():
     
     .navbar-stats {
         display: flex;
-        gap: 1rem;
+        gap: 0.5rem;
         align-items: center;
     }
     
     .navbar-stat-item {
-        background: rgba(255, 255, 255, 0.15);
-        padding: 0.5rem 1rem;
-        border-radius: 12px;
+        background: rgba(255, 255, 255, 0.12);
+        padding: 0.4rem 0.8rem;
+        border-radius: 10px;
         text-align: center;
-        min-width: 100px;
+        min-width: 70px;
     }
     
     .navbar-stat-label {
-        color: rgba(255, 255, 255, 0.8);
-        font-size: 0.75rem;
-        margin-bottom: 0.25rem;
+        color: rgba(255, 255, 255, 0.7);
+        font-size: 0.65rem;
+        margin-bottom: 0.15rem;
     }
     
     .navbar-stat-value {
         color: white;
-        font-size: 1.1rem;
+        font-size: 0.95rem;
         font-weight: 700;
+    }
+    
+    /* 导航栏内的表单样式 */
+    .navbar-form-row {
+        background: rgba(255, 255, 255, 0.08);
+        border-radius: 14px;
+        padding: 0.75rem;
+        margin-top: 0.75rem;
+    }
+    
+    /* 导航栏中的输入框样式 */
+    .navbar-form-row .stTextInput > div > div > input,
+    .navbar-form-row .stNumberInput > div > div > input,
+    .navbar-form-row .stSelectbox > div > div > select,
+    .navbar-form-row .stDateInput > div > div > input {
+        background: rgba(255, 255, 255, 0.95) !important;
+        border-radius: 10px !important;
+        padding: 0.5rem 0.75rem !important;
+        font-size: 0.85rem !important;
+        border: 1px solid rgba(0, 0, 0, 0.08) !important;
+    }
+    
+    .navbar-form-row .stTextInput > div > div > input:focus,
+    .navbar-form-row .stNumberInput > div > div > input:focus,
+    .navbar-form-row .stSelectbox > div > div > select:focus,
+    .navbar-form-row .stDateInput > div > div > input:focus {
+        border-color: rgba(102, 126, 234, 0.5) !important;
+        box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1) !important;
+    }
+    
+    /* 导航栏中的按钮样式 */
+    .navbar-save-btn {
+        background: linear-gradient(135deg, #10b981 0%, #059669 100%) !important;
+        color: white !important;
+        border-radius: 10px !important;
+        padding: 0.5rem 1.5rem !important;
+        font-weight: 600 !important;
+        border: none !important;
+        transition: all 0.3s ease !important;
+        box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3) !important;
+    }
+    
+    .navbar-save-btn:hover {
+        transform: translateY(-1px) !important;
+        box-shadow: 0 6px 16px rgba(16, 185, 129, 0.4) !important;
+    }
+    
+    .navbar-toggle-btn {
+        background: rgba(255, 255, 255, 0.15) !important;
+        color: white !important;
+        border-radius: 10px !important;
+        padding: 0.4rem 1rem !important;
+        font-weight: 500 !important;
+        border: 1px solid rgba(255, 255, 255, 0.2) !important;
+        transition: all 0.3s ease !important;
+    }
+    
+    .navbar-toggle-btn:hover {
+        background: rgba(255, 255, 255, 0.25) !important;
     }
     
     /* 紧凑表单样式 */
@@ -2109,6 +2168,18 @@ def main():
         st.markdown("---")
         st.markdown("© 2026 每日消费记录")
     
+    # 初始化会话状态
+    if 'show_more_options' not in st.session_state:
+        st.session_state.show_more_options = False
+    if 'show_budget_settings' not in st.session_state:
+        st.session_state.show_budget_settings = False
+    if 'form_submit_success' not in st.session_state:
+        st.session_state.form_submit_success = False
+    if 'form_submit_error' not in st.session_state:
+        st.session_state.form_submit_error = False
+    if 'success_message' not in st.session_state:
+        st.session_state.success_message = ""
+    
     # 加载数据用于统计
     df = load_data()
     today = date.today()
@@ -2126,13 +2197,13 @@ def main():
     # 固定顶部导航栏
     st.markdown('<div class="fixed-top-container">', unsafe_allow_html=True)
     
-    # 导航栏内容：标题 + 统计 + 快速操作
-    col_title, col_stats, col_actions = st.columns([2, 4, 2])
+    # 第一行：标题 + 统计 + 设置按钮
+    col_title, col_stats, col_settings = st.columns([2.5, 5, 1])
     
     with col_title:
         st.markdown(f"""
         <div class="navbar-title">💰 每日消费</div>
-        <div style="color: rgba(255,255,255,0.7); font-size: 0.8rem; margin-top: 0.25rem;">
+        <div style="color: rgba(255,255,255,0.7); font-size: 0.75rem; margin-top: 0.2rem;">
             {today.strftime('%Y年%m月%d日')}
         </div>
         """, unsafe_allow_html=True)
@@ -2174,26 +2245,138 @@ def main():
             </div>
             """, unsafe_allow_html=True)
     
-    with col_actions:
-        # 快速操作按钮
-        col_btn1, col_btn2 = st.columns(2)
+    with col_settings:
+        if st.button("⚙️ 设置", key="budget_settings_top", type="secondary", use_container_width=True):
+            st.session_state.show_budget_settings = not st.session_state.show_budget_settings
+            st.rerun()
+    
+    # 第二行：记账表单（直接放在导航栏内）
+    st.markdown('<div class="navbar-form-row">', unsafe_allow_html=True)
+    
+    # 表单字段（核心字段一行显示）
+    col_date, col_category, col_amount, col_currency, col_payment, col_more, col_save = st.columns([1.2, 1.2, 1, 0.8, 1, 0.8, 1])
+    
+    with col_date:
+        # 使用会话状态存储表单值，提交后可以重置
+        if 'form_date' not in st.session_state:
+            st.session_state.form_date = today
+        date_val = st.date_input("日期", value=st.session_state.form_date, key="nav_form_date", label_visibility="collapsed")
+    
+    with col_category:
+        if 'form_category' not in st.session_state:
+            st.session_state.form_category = DEFAULT_CATEGORIES[0]
+        category = st.selectbox("类别", options=DEFAULT_CATEGORIES, index=DEFAULT_CATEGORIES.index(st.session_state.form_category) if st.session_state.form_category in DEFAULT_CATEGORIES else 0, key="nav_form_category", label_visibility="collapsed")
+    
+    with col_amount:
+        if 'form_amount' not in st.session_state:
+            st.session_state.form_amount = 0.0
+        # 允许0.0，但提交时会验证
+        amount = st.number_input("金额", min_value=0.0, step=0.01, format="%.2f", key="nav_form_amount", label_visibility="collapsed", value=st.session_state.form_amount)
+    
+    with col_currency:
+        if 'form_currency' not in st.session_state:
+            st.session_state.form_currency = DEFAULT_CURRENCY
+        currency = st.selectbox("币种", options=DEFAULT_CURRENCIES, index=DEFAULT_CURRENCIES.index(st.session_state.form_currency), key="nav_form_currency", label_visibility="collapsed")
+    
+    with col_payment:
+        if 'form_payment' not in st.session_state:
+            st.session_state.form_payment = DEFAULT_PAYMENT_METHODS[0]
+        payment_method = st.selectbox("支付方式", options=DEFAULT_PAYMENT_METHODS, index=DEFAULT_PAYMENT_METHODS.index(st.session_state.form_payment), key="nav_form_payment", label_visibility="collapsed")
+    
+    with col_more:
+        # 展开/收起更多选项按钮
+        more_label = "收起" if st.session_state.show_more_options else "更多"
+        if st.button(f"📎 {more_label}", key="toggle_more", type="secondary", use_container_width=True):
+            st.session_state.show_more_options = not st.session_state.show_more_options
+            st.rerun()
+    
+    with col_save:
+        # 保存按钮 - 绿色渐变
+        save_clicked = st.button("💾 保存", key="nav_save_btn", type="primary", use_container_width=True)
+    
+    # 更多选项（地点、评分、感受、备注）
+    if st.session_state.show_more_options:
+        st.markdown("<div style='margin-top: 0.75rem;'></div>", unsafe_allow_html=True)
+        col_location, col_rating, col_feeling, col_note = st.columns([1.5, 1, 2, 2])
         
-        with col_btn1:
-            # 快速记账按钮 - 使用原生按钮
-            if st.button("➕ 记账", key="quick_add_btn", type="secondary", use_container_width=True):
-                st.session_state.show_quick_add = not st.session_state.get('show_quick_add', False)
-                st.rerun()
+        with col_location:
+            if 'form_location' not in st.session_state:
+                st.session_state.form_location = ""
+            location = st.text_input("地点", value=st.session_state.form_location, key="nav_form_location", placeholder="消费地点（可选）", label_visibility="collapsed")
         
-        with col_btn2:
-            # 预算设置按钮
-            if st.button("⚙️ 设置", key="budget_settings_btn", type="secondary", use_container_width=True):
-                st.session_state.show_budget_settings = not st.session_state.get('show_budget_settings', False)
-                st.rerun()
+        with col_rating:
+            if 'form_rating' not in st.session_state:
+                st.session_state.form_rating = 3
+            rating = st.selectbox("评分", options=RATING_OPTIONS, format_func=lambda x: RATING_LABELS[x], index=st.session_state.form_rating - 1, key="nav_form_rating", label_visibility="collapsed")
+        
+        with col_feeling:
+            if 'form_feeling' not in st.session_state:
+                st.session_state.form_feeling = ""
+            feeling = st.text_input("感受", value=st.session_state.form_feeling, key="nav_form_feeling", placeholder="消费感受（可选）", label_visibility="collapsed")
+        
+        with col_note:
+            if 'form_note' not in st.session_state:
+                st.session_state.form_note = ""
+            note = st.text_input("备注", value=st.session_state.form_note, key="nav_form_note", placeholder="备注（可选）", label_visibility="collapsed")
+    else:
+        # 收起时从会话状态获取
+        location = st.session_state.get('form_location', "")
+        rating = st.session_state.get('form_rating', 3)
+        feeling = st.session_state.get('form_feeling', "")
+        note = st.session_state.get('form_note', "")
     
     st.markdown('</div>', unsafe_allow_html=True)
+    st.markdown('</div>', unsafe_allow_html=True)
     
-    # 快速记账表单
-    show_compact_add_form()
+    # 处理表单提交
+    if save_clicked:
+        # 验证金额
+        if amount <= 0:
+            st.session_state.form_submit_error = True
+            st.error("❌ 请输入有效的金额！")
+        else:
+            try:
+                # 保存记录
+                add_expense(
+                    date_val=date_val,
+                    category=category,
+                    amount=amount,
+                    currency=currency,
+                    payment_method=payment_method,
+                    location=location,
+                    rating=rating,
+                    feeling=feeling,
+                    note=note
+                )
+                
+                # 显示成功提示
+                st.session_state.form_submit_success = True
+                st.session_state.success_message = f"✅ {category}: {currency} {amount:.2f}"
+                
+                # 清除表单（重置会话状态）
+                st.session_state.form_date = today
+                st.session_state.form_category = DEFAULT_CATEGORIES[0]
+                st.session_state.form_amount = 0.0
+                st.session_state.form_currency = DEFAULT_CURRENCY
+                st.session_state.form_payment = DEFAULT_PAYMENT_METHODS[0]
+                st.session_state.form_location = ""
+                st.session_state.form_rating = 3
+                st.session_state.form_feeling = ""
+                st.session_state.form_note = ""
+                
+                # 数据刷新
+                st.rerun()
+                
+            except Exception as e:
+                st.session_state.form_submit_error = True
+                st.error(f"保存失败：{str(e)}")
+    
+    # 显示成功提示（刷新后显示一次）
+    if st.session_state.form_submit_success:
+        st.success(st.session_state.success_message)
+        # 重置状态，下次刷新不显示
+        st.session_state.form_submit_success = False
+        st.session_state.success_message = ""
     
     # 预算设置区域（使用expander）
     if st.session_state.get('show_budget_settings', False):
